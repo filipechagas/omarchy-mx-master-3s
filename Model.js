@@ -1,0 +1,294 @@
+.pragma library
+
+var PROTOCOL_VERSION = 1;
+var DEFAULT_ID = "io.github.filipechagas.mxmaster";
+
+var BUTTON_META = [
+    { id: "gesture", label: "Thumb Button", hint: "Under thumb rest (supports click + 4-way gestures)" },
+    { id: "mode_shift", label: "Top Button", hint: "Behind scroll wheel (default: Ratchet / Free-spin)" },
+    { id: "middle", label: "Middle Click", hint: "Scroll wheel click" },
+    { id: "back", label: "Back Button", hint: "Rear side button" },
+    { id: "forward", label: "Forward Button", hint: "Front side button" }
+];
+
+var GESTURE_DIRECTIONS = [
+    { key: "up", label: "Swipe Up", icon: "󰁝" },
+    { key: "down", label: "Swipe Down", icon: "󰁅" },
+    { key: "left", label: "Swipe Left", icon: "󰁍" },
+    { key: "right", label: "Swipe Right", icon: "󰁔" }
+];
+
+var ACTION_TYPE_OPTIONS = [
+    { value: "default", label: "Hardware Default" },
+    { value: "key", label: "Keyboard Shortcut" },
+    { value: "hypr", label: "Hyprland Dispatcher" },
+    { value: "mouse", label: "Mouse Function" },
+    { value: "command", label: "Shell / Omarchy Command" },
+    { value: "none", label: "Disabled" }
+];
+
+var THUMBWHEEL_MODE_OPTIONS = [
+    { value: "default", label: "Horizontal Scroll (Default)" },
+    { value: "volume", label: "Volume Up / Down" },
+    { value: "workspaces", label: "Switch Workspaces" },
+    { value: "tabs", label: "Switch Tabs (Ctrl+Tab)" },
+    { value: "zoom", label: "Zoom In / Out (Ctrl+/-)" }
+];
+
+var KEY_PRESETS = [
+    { value: "Ctrl+C", label: "Copy (Ctrl+C)" },
+    { value: "Ctrl+V", label: "Paste (Ctrl+V)" },
+    { value: "Ctrl+Z", label: "Undo (Ctrl+Z)" },
+    { value: "Ctrl+Tab", label: "Next Tab (Ctrl+Tab)" },
+    { value: "Ctrl+Shift+Tab", label: "Previous Tab (Ctrl+Shift+Tab)" },
+    { value: "Ctrl+W", label: "Close Tab (Ctrl+W)" },
+    { value: "Ctrl+Shift+T", label: "Reopen Tab (Ctrl+Shift+T)" },
+    { value: "Super+Space", label: "App Launcher (Super+Space)" },
+    { value: "Alt+Tab", label: "Window Switcher (Alt+Tab)" },
+    { value: "XF86AudioPlay", label: "Play / Pause Media" },
+    { value: "XF86AudioNext", label: "Next Track" },
+    { value: "XF86AudioPrev", label: "Previous Track" },
+    { value: "XF86AudioMute", label: "Mute Audio" },
+    { value: "XF86AudioMicMute", label: "Mute Microphone" }
+];
+
+var HYPR_PRESETS = [
+    { value: "workspace r+1", label: "Next Workspace" },
+    { value: "workspace r-1", label: "Previous Workspace" },
+    { value: "togglespecialworkspace", label: "Toggle Scratchpad" },
+    { value: "fullscreen 1", label: "Toggle Maximize" },
+    { value: "fullscreen 0", label: "Toggle Fullscreen" },
+    { value: "togglefloating", label: "Toggle Floating" },
+    { value: "killactive", label: "Close Active Window" },
+    { value: "movefocus l", label: "Focus Left Window" },
+    { value: "movefocus r", label: "Focus Right Window" }
+];
+
+var MOUSE_PRESETS = [
+    { value: "toggle_smartshift", label: "Toggle Ratchet / Free-spin" },
+    { value: "cycle_dpi", label: "Cycle DPI Preset" },
+    { value: "dpi_up", label: "Increase DPI (+200)" },
+    { value: "dpi_down", label: "Decrease DPI (-200)" },
+    { value: "next_host", label: "Switch to Next Host" }
+];
+
+var COMMAND_PRESETS = [
+    { value: "omarchy capture screenshot", label: "Take Screenshot" },
+    { value: "omarchy toggle nightlight", label: "Toggle Night Light" },
+    { value: "omarchy launch terminal", label: "Open Terminal" },
+    { value: "omarchy launch browser", label: "Open Browser" },
+    { value: "omarchy system lock", label: "Lock Screen" }
+];
+
+function sanitizeText(raw, maxLen) {
+    var limit = maxLen || 120;
+    var text = String(raw === undefined || raw === null ? "" : raw);
+    text = text.replace(/<[^>]*>/g, "").replace(/[<>]/g, "").replace(/[\r\n\t]+/g, " ").trim();
+    if (text.length > limit)
+        return text.slice(0, limit - 1) + "…";
+    return text;
+}
+
+function cloneJson(obj) {
+    try {
+        return JSON.parse(JSON.stringify(obj));
+    } catch (e) {
+        return null;
+    }
+}
+
+function emptyState() {
+    return {
+        status: "disconnected",
+        connected: false,
+        errorCode: "",
+        errorMessage: "Starting MX Master bridge…",
+        device: {
+            name: "MX Master 3S",
+            connection: "",
+            hidrawPath: "",
+            protocol: "",
+            deviceIndex: 0
+        },
+        capabilities: {
+            dpi: false,
+            smartshift: false,
+            hires: false,
+            thumbwheel: false,
+            buttons: false,
+            hosts: false
+        },
+        battery: null,
+        dpi: null,
+        smartshift: null,
+        hires: null,
+        thumbwheel: null,
+        hosts: null,
+        uinputAvailable: false,
+        configPath: "",
+        config: {
+            dpi: 1000,
+            dpiPresets: [800, 1000, 1600, 2400, 3200],
+            smartshift: { wheelMode: "ratchet", enabled: true, sensitivity: 50, torque: 50 },
+            scroll: { hires: true, invertVertical: false },
+            thumbwheel: { mode: "default", invertHorizontal: false, stepThreshold: 120 },
+            buttons: {}
+        },
+        lastFeedback: ""
+    };
+}
+
+function parseLine(line) {
+    var text = String(line || "").trim();
+    if (!text)
+        return { ok: false, error: "empty" };
+    if (text.length > 65536)
+        return { ok: false, error: "too_large" };
+    try {
+        var value = JSON.parse(text);
+        if (!value || typeof value !== "object")
+            return { ok: false, error: "not_object" };
+        return { ok: true, value: value };
+    } catch (e) {
+        return { ok: false, error: "invalid_json" };
+    }
+}
+
+function presetsForType(actionType) {
+    if (actionType === "key")
+        return KEY_PRESETS;
+    if (actionType === "hypr")
+        return HYPR_PRESETS;
+    if (actionType === "mouse")
+        return MOUSE_PRESETS;
+    if (actionType === "command")
+        return COMMAND_PRESETS;
+    return [];
+}
+
+function formatAction(action) {
+    if (!action || typeof action !== "object")
+        return "Default";
+    var kind = String(action.type || "default");
+    var val = sanitizeText(action.value || "", 60);
+    if (kind === "default")
+        return "Default";
+    if (kind === "none")
+        return "Disabled";
+    var presets = presetsForType(kind);
+    for (var i = 0; i < presets.length; i++) {
+        if (presets[i].value === val)
+            return presets[i].label;
+    }
+    if (kind === "key")
+        return val || "Shortcut";
+    if (kind === "hypr")
+        return val ? ("Hypr: " + val) : "Hyprland";
+    if (kind === "mouse")
+        return val || "Mouse";
+    if (kind === "command")
+        return val || "Command";
+    return "Default";
+}
+
+function summarizeButton(buttonCfg) {
+    if (!buttonCfg || typeof buttonCfg !== "object")
+        return "Hardware Default";
+    var clickLabel = formatAction(buttonCfg.click);
+    if (!buttonCfg.gesturesEnabled)
+        return clickLabel;
+    var activeGestures = 0;
+    var g = buttonCfg.gestures || {};
+    for (var i = 0; i < GESTURE_DIRECTIONS.length; i++) {
+        var dir = GESTURE_DIRECTIONS[i].key;
+        var act = g[dir];
+        if (act && act.type && act.type !== "none" && act.type !== "default")
+            activeGestures += 1;
+    }
+    if (activeGestures === 0)
+        return clickLabel + " · Gestures on";
+    return clickLabel + " + " + activeGestures + (activeGestures === 1 ? " gesture" : " gestures");
+}
+
+function batteryStatusLabel(status) {
+    if (status === "charging")
+        return "Charging";
+    if (status === "slow_charge")
+        return "Slow Charging";
+    if (status === "full" || status === "almost_full")
+        return "Full";
+    if (status === "discharging")
+        return "On Battery";
+    if (status === "thermal_error")
+        return "Thermal Warning";
+    return "Unknown";
+}
+
+function deriveView(state, bridgePhase) {
+    var s = state || emptyState();
+    var connected = s.connected === true;
+    var permDenied = s.status === "permission_denied";
+    var deviceName = sanitizeText((s.device && s.device.name) || "MX Master 3S", 48);
+    var connection = sanitizeText((s.device && s.device.connection) || "", 32);
+
+    var battery = s.battery || null;
+    var percent = battery && typeof battery.percent === "number" ? Math.max(0, Math.min(100, Math.round(battery.percent))) : null;
+    var charging = battery && (battery.status === "charging" || battery.status === "slow_charge");
+    var batteryFraction = percent !== null ? percent / 100.0 : 0;
+    var batteryText = percent !== null ? (percent + "%") : "";
+
+    var dpi = (s.dpi && typeof s.dpi.current === "number")
+        ? s.dpi.current
+        : ((s.config && typeof s.config.dpi === "number") ? s.config.dpi : 1600);
+    var wheelMode = (s.smartshift && s.smartshift.wheelMode)
+        || (s.config && s.config.smartshift && s.config.smartshift.wheelMode)
+        || "ratchet";
+
+    var metaParts = [];
+    if (permDenied) {
+        metaParts.push("Setup required");
+    } else if (!connected) {
+        metaParts.push(bridgePhase === "starting" ? "Connecting" : "Disconnected");
+    } else {
+        if (batteryText)
+            metaParts.push(charging ? (batteryText + " charging") : batteryText);
+        if (connection)
+            metaParts.push(connection);
+        if (s.hosts && typeof s.hosts.current === "number")
+            metaParts.push("Host " + (s.hosts.current + 1));
+    }
+
+    var barIcon = charging ? "󱐋" : "󰍽";
+    var tooltip = deviceName;
+    if (permDenied) {
+        tooltip += " — udev permission required";
+    } else if (!connected) {
+        tooltip += " — Disconnected";
+    } else {
+        var bits = [];
+        if (batteryText)
+            bits.push(batteryText + (charging ? " (charging)" : ""));
+        bits.push(dpi + " DPI");
+        bits.push(wheelMode === "freespin" ? "Free-spin" : "Ratchet");
+        tooltip += " · " + bits.join(" · ");
+    }
+
+    return {
+        connected: connected,
+        permissionDenied: permDenied,
+        deviceName: deviceName,
+        connection: connection,
+        heroMeta: sanitizeText(metaParts.join(" · "), 80),
+        heroDetail: connected ? (dpi + " DPI") : "",
+        barIcon: barIcon,
+        barPercentText: connected ? batteryText : "",
+        barTooltip: sanitizeText(tooltip, 120),
+        batteryPercent: percent,
+        batteryFraction: batteryFraction,
+        batteryCharging: !!charging,
+        batteryStatusText: battery ? batteryStatusLabel(battery.status) : "Unavailable",
+        dpi: dpi,
+        wheelMode: wheelMode,
+        errorMessage: sanitizeText(s.errorMessage || "", 160)
+    };
+}

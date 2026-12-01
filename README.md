@@ -1,0 +1,97 @@
+# MX Master 3S for Omarchy
+
+An Omarchy shell plugin to manage **Logitech MX Master 3S** mice natively on Linux — no Logi Options+, no Solaar, no `logid` daemon, and zero third-party Python dependencies.
+
+![MX Master 3S Omarchy panel preview](preview.png)
+
+> The preview above is rendered from `Panel.qml` using deterministic fixture values against the active Omarchy shell theme.
+
+## Features
+
+- **Live Battery Status**: Bar widget displays mouse icon and battery percentage (with charging indicator), plus a battery bar and status in the popup panel.
+- **DPI / Pointer Speed**: Continuous slider (`200–8000` DPI in steps of `50`) plus one-click preset chips (`800`, `1000`, `1600`, `2400`, `3200`).
+- **MagSpeed Scroll Wheel & SmartShift**:
+  - Toggle **Ratchet** / **Free-spin** (also right-click the bar widget!).
+  - Toggle **SmartShift auto-switch** and tune sensitivity (`1–100%`).
+  - Toggle **High-Resolution scrolling** and **Invert vertical scroll**.
+- **Thumb Wheel Customization**:
+  - Horizontal scroll (default), **Volume Up/Down**, **Switch Hyprland Workspaces**, **Switch Tabs** (`Ctrl+Tab` / `Ctrl+Shift+Tab`), or **Zoom In/Out**.
+  - Toggle **Invert horizontal scroll**.
+- **Button Remapping & 4-Way Gestures**:
+  - Customize **Thumb Button**, **Top (Mode Shift) Button**, **Middle Click**, **Back Button**, and **Forward Button**.
+  - Bind any button or swipe direction (**Click**, **Swipe Up**, **Swipe Down**, **Swipe Left**, **Swipe Right**) to:
+    - **Keyboard shortcuts** emitted natively via `/dev/uinput` (e.g. `Ctrl+C`, `Ctrl+Shift+T`, `Super+Space`, `XF86AudioPlay`).
+    - **Hyprland dispatchers** via `hyprctl dispatch` (e.g. `workspace r+1`, `fullscreen 1`, `togglefloating`, `togglespecialworkspace`).
+    - **Mouse functions** (`toggle_smartshift`, `cycle_dpi`, `dpi_up`, `dpi_down`, `next_host`).
+    - **Shell / Omarchy commands** (e.g. `omarchy capture screenshot`, `omarchy toggle nightlight`).
+- **Easy-Switch Hosts**: View paired Easy-Switch slots (`1`–`3`) and switch hosts directly from the Device tab.
+- **Transport Support**: Works over **Logi Bolt USB receiver** (`046d:c548`), **Unifying receiver** (`046d:c52b`), and **Bluetooth LE** (`046d:b034`).
+
+## Dependencies & Permissions
+
+- **Omarchy `4.5+`** with Quickshell
+- **Host `python3`** (standard library only — no `pip` packages)
+- **udev access to Logitech `/dev/hidraw*`**: Linux restricts `/dev/hidraw*` to `root` by default. Grant your logged-in user session access once via the bundled udev rule ([`scripts/60-omarchy-mxmaster.rules`](scripts/60-omarchy-mxmaster.rules)):
+  - Click **Install udev Rule** inside the plugin panel (prompts via `pkexec`), or
+  - Run manually in a terminal:
+    ```bash
+    sudo ~/.config/omarchy/plugins/io.github.filipechagas.mxmaster/scripts/install-udev.sh
+    ```
+- **User write access to `/dev/uinput`** (optional — required only for keyboard shortcut bindings; Hyprland dispatchers, mouse functions, DPI, scroll, and battery work without `/dev/uinput`).
+
+## Install
+
+Omarchy plugins run unsandboxed inside the long-lived `omarchy-shell` process. Review the code before enabling it.
+
+```bash
+omarchy plugin add https://github.com/filipechagas/omarchy-mx-master-3s.git --enable
+```
+
+## Update
+
+```bash
+omarchy plugin update io.github.filipechagas.mxmaster
+omarchy restart shell
+```
+
+## Remove
+
+Disable the plugin without removing the checkout:
+
+```bash
+omarchy plugin disable io.github.filipechagas.mxmaster
+```
+
+Remove the plugin completely (also disables it):
+
+```bash
+omarchy plugin remove io.github.filipechagas.mxmaster
+```
+
+Optional cleanup of saved configuration and udev rule:
+
+```bash
+rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/io.github.filipechagas.mxmaster.json"
+sudo rm -f /etc/udev/rules.d/60-omarchy-mxmaster.rules && sudo udevadm control --reload-rules
+```
+
+## Configuration
+
+Settings are saved atomically (mode `0600`) to:
+
+```text
+${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/io.github.filipechagas.mxmaster.json
+```
+
+On first connection, your mouse's current DPI and scroll settings are adopted automatically so your pointer speed is not unexpectedly changed. All button diversions are cleanly restored to hardware defaults when the plugin stops.
+
+## Testing
+
+```bash
+tests/check.sh
+tests/ci.sh
+```
+
+## License
+
+Copyright (c) 2026 Filipe Chagas. Licensed under the [MIT License](LICENSE).

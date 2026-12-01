@@ -1,0 +1,17 @@
+# Grant logged-in user session access (uaccess) to Logitech HID++ receivers
+# and Bluetooth MX Master mice so the Omarchy MX Master plugin runs unprivileged.
+
+# Logi Bolt USB receiver (046d:c548) and Unifying receivers
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c548", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c52b", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c52f", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c532", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c534", TAG+="uaccess"
+
+# Direct Bluetooth LE MX Master / MX Anywhere mice (HID bus 0005, vendor 046D)
+SUBSYSTEM=="hidraw", KERNELS=="0005:046D:B034.*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNELS=="0005:046D:B023.*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNELS=="0005:046D:B028.*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNELS=="0005:046D:B019.*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNELS=="0005:046D:B037.*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNELS=="0005:046D:B025.*", TAG+="uaccess"

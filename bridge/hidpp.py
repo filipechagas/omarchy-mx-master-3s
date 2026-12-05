@@ -425,6 +425,20 @@ class HidppTransport:
         self.fd = fd
         self.path = path
         self.pending_notifications: list[bytes] = []
+        self._next_sw_id = SW_ID
+
+    def _allocate_sw_id(self) -> int:
+        """Rotate the HID++ software ID (1..15) so each request has a distinct reply tag.
+
+        Many replies share identical headers (e.g. every root getFeature reply is
+        feat=0x00 fn=0). With a fixed software ID, a late reply to a timed-out
+        request would be accepted as the answer to the next request, silently
+        shifting the feature-index table. Software ID 0 is reserved for device
+        notifications, so it is never used.
+        """
+        sw_id = self._next_sw_id
+        self._next_sw_id = 1 if sw_id >= 0x0F else sw_id + 1
+        return sw_id
 
     @classmethod
     def open(cls, path: str) -> "HidppTransport":
@@ -483,9 +497,11 @@ class HidppTransport:
         func_id: int,
         params: bytes = b"",
         timeout: float = 0.8,
-        sw_id: int = SW_ID,
+        sw_id: int | None = None,
         retries: int = 1,
     ) -> bytes:
+        if sw_id is None:
+            sw_id = self._allocate_sw_id()
         packet = build_long_report(dev_idx, feat_idx, func_id, params, sw_id=sw_id)
         expected_fn_sw = ((func_id & 0x0F) << 4) | (sw_id & 0x0F)
         last_err: HidppError | None = None
@@ -853,6 +869,11 @@ def _probe_device(transport: HidppTransport, dev_idx: int, candidate: HidrawCand
         except HidppError:
             continue
 
+    # Never act on an unverified feature table: a wrong index can turn a harmless
+    # read into a write on another feature (e.g. Change Host setCurrentHost).
+    if not _verify_feature_table(transport, dev_idx, features):
+        return None
+
     name = DIRECT_MOUSE_PIDS.get(candidate.product_id, candidate.name or "Logitech Mouse")
     if FEAT_DEVICE_NAME in features:
         try:
@@ -890,6 +911,23 @@ def _probe_device(transport: HidppTransport, dev_idx: int, candidate: HidrawCand
         name=name,
         features=features,
     )
+
+
+def _verify_feature_table(transport: HidppTransport, dev_idx: int, features: dict[int, int]) -> bool:
+    """Cross-check every discovered feature index via FeatureSet (0x0001) getFeatureID."""
+    fs_idx = features.get(FEAT_FEATURE_SET)
+    if fs_idx is None:
+        return False
+    for fid, idx in features.items():
+        if fid == FEAT_ROOT:
+            continue
+        try:
+            resp = transport.request(dev_idx, fs_idx, 1, bytes([idx]), timeout=0.4, retries=1)
+        except HidppError:
+            return False
+        if len(resp) < 2 or ((resp[0] << 8) | resp[1]) != fid:
+            return False
+    return True
 
 
 def _enable_receiver_notifications(transport: HidppTransport) -> None:

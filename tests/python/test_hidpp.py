@@ -187,5 +187,97 @@ class HidppProtocolTests(unittest.TestCase):
             self.assertTrue(bridge._needs_resync)
 
 
+class LateReplyTransportTests(unittest.TestCase):
+    """A late reply to a timed-out request must never satisfy a later request."""
+
+    def test_late_reply_with_identical_header_is_ignored(self):
+        import os
+        import socket
+        import threading
+
+        from bridge.hidpp import HidppTransport
+
+        host, peer = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        os.set_blocking(host.fileno(), False)
+        transport = HidppTransport(host.detach(), "fake")
+
+        def reply(req: bytes, payload: int) -> bytes:
+            return bytes(req[:4]) + bytes([payload]) + bytes(15)
+
+        def device():
+            first = peer.recv(64)  # request 1: deliberately left unanswered (timeout)
+            second = peer.recv(64)
+            # Late reply to request 1 arrives first, then the real reply to request 2.
+            peer.send(reply(first, 0x0A))
+            peer.send(reply(second, 0x0D))
+
+        t = threading.Thread(target=device)
+        t.start()
+        try:
+            with self.assertRaises(Exception):
+                transport.request(2, 0x00, 0, bytes([0x18, 0x14, 0]), timeout=0.1, retries=0)
+            resp = transport.request(2, 0x00, 0, bytes([0x22, 0x01, 0]), timeout=0.5, retries=0)
+            self.assertEqual(resp[0], 0x0D)
+        finally:
+            t.join(timeout=2)
+            transport.close()
+            peer.close()
+
+    def test_software_id_rotates_and_skips_zero(self):
+        from bridge.hidpp import HidppTransport
+
+        transport = HidppTransport(-1, "fake")
+        seen = [transport._allocate_sw_id() for _ in range(40)]
+        self.assertNotIn(0, seen)
+        self.assertEqual(set(seen), set(range(1, 16)))
+
+
+class FeatureTableVerificationTests(unittest.TestCase):
+    TRUE_TABLE = {0x0001: 0x01, 0x0005: 0x03, 0x1004: 0x08, 0x1B04: 0x09, 0x1814: 0x0A, 0x1815: 0x0B}
+
+    class ProbeTransport:
+        def __init__(self, reported, actual):
+            self.reported = reported  # what root getFeature answers (possibly shifted)
+            self.actual = {idx: fid for fid, idx in actual.items()}
+            self.calls = []
+
+        def request(self, dev_idx, feat_idx, func_id, params=b"", timeout=0.6, sw_id=None, retries=1):
+            from bridge.hidpp import HidppError
+
+            self.calls.append((feat_idx, func_id, bytes(params)))
+            if feat_idx == 0x00 and func_id == 1:
+                return bytes([4, 5, params[2]]) + bytes(13)
+            if feat_idx == 0x00 and func_id == 0:
+                fid = (params[0] << 8) | params[1]
+                return bytes([self.reported.get(fid, 0)]) + bytes(15)
+            if feat_idx == 0x01 and func_id == 1:
+                fid = self.actual.get(params[0], 0)
+                return bytes([fid >> 8, fid & 0xFF]) + bytes(14)
+            raise HidppError("timeout", "no reply")
+
+    def _candidate(self):
+        return HidrawCandidate("/dev/hidraw3", 3, 0x046D, 0xC548, "Logitech USB Receiver", True, "Logi Bolt")
+
+    def test_shifted_feature_table_is_rejected_before_any_feature_call(self):
+        from bridge.hidpp import _probe_device
+
+        shifted = dict(self.TRUE_TABLE)
+        shifted[0x1815] = 0x0A  # Hosts Info wrongly mapped onto Change Host
+        transport = self.ProbeTransport(shifted, self.TRUE_TABLE)
+        self.assertIsNone(_probe_device(transport, 2, self._candidate()))
+        # Only root (0x00) and FeatureSet (0x01) may have been touched.
+        self.assertTrue(all(c[0] in (0x00, 0x01) for c in transport.calls), transport.calls)
+
+    def test_verified_feature_table_is_accepted(self):
+        from bridge.hidpp import _probe_device
+
+        table = dict(self.TRUE_TABLE)
+        table[0x2201] = 0x0D
+        transport = self.ProbeTransport(table, table)
+        dev = _probe_device(transport, 2, self._candidate())
+        self.assertIsNotNone(dev)
+        self.assertEqual(dev.features[FEAT_CHANGE_HOST], 0x0A)
+
+
 if __name__ == "__main__":
     unittest.main()

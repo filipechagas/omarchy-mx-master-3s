@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are documented in this file.
 
+## 0.1.1
+
+- Fix the mouse repeatedly disconnecting a moment after power-on or wake. A late HID++ reply could be matched to the wrong request during feature discovery, shifting the feature-index table so a routine read was sent to Easy-Switch `setCurrentHost`, forcing the mouse to drop its link every few seconds.
+- HID++ requests now use a rotating software ID so stale replies are never accepted as answers to newer requests.
+- The discovered feature-index table is verified against the device's FeatureSet (`0x0001`) before any feature is used; on mismatch the bridge sends nothing and retries later.
+
 ## 0.1.0
 
 - Initial release of **MX Master 3S** (`io.github.filipechagas.mxmaster`) for Omarchy.

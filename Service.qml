@@ -94,13 +94,14 @@ Item {
     }
 
     function installUdevRule() {
-        var dir = sourceDirectory();
-        if (dir === "" || udevInstalling)
+        if (udevInstalling)
             return;
         udevInstalling = true;
         udevMessage = "Waiting for authorization…";
-        udevProc.command = ["pkexec", "/bin/bash", dir + "/scripts/install-udev.sh"];
-        udevProc.workingDirectory = dir;
+        // Fixed system binaries + constant inline rule; nothing from the plugin
+        // checkout is executed or copied as root.
+        udevProc.command = Model.udevInstallCommand();
+        udevProc.workingDirectory = "/";
         udevProc.running = true;
     }
 

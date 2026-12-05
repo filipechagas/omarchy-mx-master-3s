@@ -95,7 +95,7 @@ _No response_
 
 ### Maintainer notes
 
-Requires a one-time udev rule (`scripts/60-omarchy-mxmaster.rules`) granting `TAG+="uaccess"` to Logitech HID++ `/dev/hidraw*` devices; users can apply it via the optional in-panel `pkexec` button or manually via `sudo ./scripts/install-udev.sh`.
+Requires a one-time udev rule (`scripts/60-omarchy-mxmaster.rules`) granting `TAG+="uaccess"` to Logitech HID++ `/dev/hidraw*` devices; users can apply it via the optional in-panel `pkexec` button (runs only fixed system binaries with the rule embedded; nothing from the plugin checkout runs as root) or manually via the `sudo tee` command in the README.
 
 ### Submission checklist
 
@@ -174,7 +174,11 @@ checks to settle; publication requires a maintainer to apply `approved-and-verif
 - Keep root `manifest.json`, `README.md` (with Install, Update, and Remove sections),
   `LICENSE`, and `preview.png` in place.
 - Do not add symlinks inside the repository (`omarchy plugin validate .` rejects symlinks).
-- Because this plugin includes `scripts/install-udev.sh` and an optional `pkexec`
-  trigger for udev permissions, expect the Automated Security Baseline to report
-  `review-required` and keep `Standard installation acknowledgment` unchecked unless
-  udev setup is no longer required.
+- Because this plugin offers an optional `pkexec` trigger for udev permissions,
+  expect the Automated Security Baseline to report `review-required` and keep
+  `Standard installation acknowledgment` unchecked unless udev setup is no longer required.
+- Never run, source, or copy files from the plugin checkout as root (marketplace
+  review finding on #16426). The `pkexec` path (`Model.udevInstallCommand()`) runs
+  only fixed `/usr/bin` binaries with the rule embedded as `Model.UDEV_RULE`;
+  `scripts/60-omarchy-mxmaster.rules` is a reference copy kept byte-identical by
+  `tests/qml/test_model.mjs`, as is the README manual `sudo tee` block.

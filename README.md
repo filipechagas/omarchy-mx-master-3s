@@ -31,11 +31,30 @@ An Omarchy shell plugin to manage **Logitech MX Master 3S** mice natively on Lin
 
 - **Omarchy `4.5+`** with Quickshell
 - **Host `python3`** (standard library only — no `pip` packages)
-- **udev access to Logitech `/dev/hidraw*`**: Linux restricts `/dev/hidraw*` to `root` by default. Grant your logged-in user session access once via the bundled udev rule ([`scripts/60-omarchy-mxmaster.rules`](scripts/60-omarchy-mxmaster.rules)):
-  - Click **Install udev Rule** inside the plugin panel (prompts via `pkexec`), or
-  - Run manually in a terminal:
+- **udev access to Logitech `/dev/hidraw*`**: Linux restricts `/dev/hidraw*` to `root` by default. Grant your logged-in user session access once with a udev rule (reference copy: [`scripts/60-omarchy-mxmaster.rules`](scripts/60-omarchy-mxmaster.rules)). Neither option runs or copies anything from the plugin folder as root:
+  - Click **Install udev Rule** inside the plugin panel. It prompts via `pkexec` and runs only system binaries (`/usr/bin/sh`, `mktemp`, `cat`, `chmod`, `mv`, `udevadm`) with the rule text embedded in the plugin code, or
+  - Run manually in a terminal (review the rule, then paste):
     ```bash
-    sudo ~/.config/omarchy/plugins/io.github.filipechagas.mxmaster/scripts/install-udev.sh
+    sudo tee /etc/udev/rules.d/60-omarchy-mxmaster.rules >/dev/null <<'EOF'
+    # Grant logged-in user session access (uaccess) to Logitech HID++ receivers
+    # and Bluetooth MX Master mice so the Omarchy MX Master plugin runs unprivileged.
+
+    # Logi Bolt USB receiver (046d:c548) and Unifying receivers
+    SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c548", TAG+="uaccess"
+    SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c52b", TAG+="uaccess"
+    SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c52f", TAG+="uaccess"
+    SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c532", TAG+="uaccess"
+    SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c534", TAG+="uaccess"
+
+    # Direct Bluetooth LE MX Master / MX Anywhere mice (HID bus 0005, vendor 046D)
+    SUBSYSTEM=="hidraw", KERNELS=="0005:046D:B034.*", TAG+="uaccess"
+    SUBSYSTEM=="hidraw", KERNELS=="0005:046D:B023.*", TAG+="uaccess"
+    SUBSYSTEM=="hidraw", KERNELS=="0005:046D:B028.*", TAG+="uaccess"
+    SUBSYSTEM=="hidraw", KERNELS=="0005:046D:B019.*", TAG+="uaccess"
+    SUBSYSTEM=="hidraw", KERNELS=="0005:046D:B037.*", TAG+="uaccess"
+    SUBSYSTEM=="hidraw", KERNELS=="0005:046D:B025.*", TAG+="uaccess"
+    EOF
+    sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=hidraw
     ```
 - **User write access to `/dev/uinput`** (optional — required only for keyboard shortcut bindings; Hyprland dispatchers, mouse functions, DPI, scroll, and battery work without `/dev/uinput`).
 

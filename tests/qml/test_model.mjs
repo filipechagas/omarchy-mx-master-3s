@@ -74,3 +74,45 @@ test("summarizeButton formats default, click, and gesture counts", () => {
     "Toggle Scratchpad + 3 gestures",
   );
 });
+
+const rulesPath = path.resolve(import.meta.dirname, "../../scripts/60-omarchy-mxmaster.rules");
+
+test("embedded udev rule is byte-identical to the reference rules file", () => {
+  assert.equal(Model.UDEV_RULE, fs.readFileSync(rulesPath, "utf8"));
+});
+
+test("README manual install block embeds the same udev rule", () => {
+  const readme = fs.readFileSync(path.resolve(import.meta.dirname, "../../README.md"), "utf8");
+  const dedented = readme.split("\n").map((l) => l.replace(/^ {4}/, "")).join("\n");
+  assert.ok(dedented.includes("<<'EOF'\n" + Model.UDEV_RULE + "EOF\n"));
+});
+
+test("udev install command runs only fixed system binaries with no checkout paths", () => {
+  const argv = Array.from(Model.udevInstallCommand());
+  assert.deepEqual(argv.slice(0, 3), ["/usr/bin/pkexec", "/usr/bin/sh", "-c"]);
+  assert.equal(argv.length, 4);
+  const script = argv[3];
+  assert.ok(!/scripts\/|install-udev|\.config|\$HOME|~\//.test(script), script);
+  for (const line of script.split("\n")) {
+    const cmd = line.replace(/^tmp=\$\(/, "").split(" ")[0];
+    if (/^\//.test(cmd)) assert.match(cmd, /^\/usr\/bin\/(mktemp|rm|cat|chmod|mv|udevadm)$/);
+  }
+});
+
+test("udev install script writes the exact rule atomically", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const os = await import("node:os");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mxm-udev-"));
+  try {
+    const script = Model.udevInstallCommand()[3]
+      .replaceAll("/etc/udev/rules.d", dir)
+      .replaceAll("/usr/bin/udevadm", "/usr/bin/true");
+    execFileSync("/usr/bin/sh", ["-c", script]);
+    assert.deepEqual(fs.readdirSync(dir), ["60-omarchy-mxmaster.rules"]);
+    const dst = path.join(dir, "60-omarchy-mxmaster.rules");
+    assert.equal(fs.readFileSync(dst, "utf8"), Model.UDEV_RULE);
+    assert.equal(fs.statSync(dst).mode & 0o777, 0o644);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

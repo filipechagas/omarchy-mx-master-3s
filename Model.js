@@ -3,6 +3,50 @@
 var PROTOCOL_VERSION = 1;
 var DEFAULT_ID = "io.github.filipechagas.mxmaster";
 
+// udev rule granting the logged-in session (uaccess) access to Logitech HID++
+// hidraw nodes. Must stay byte-identical to scripts/60-omarchy-mxmaster.rules
+// (enforced by tests/qml/test_model.mjs).
+var UDEV_RULE_PATH = "/etc/udev/rules.d/60-omarchy-mxmaster.rules";
+var UDEV_RULE = [
+    "# Grant logged-in user session access (uaccess) to Logitech HID++ receivers",
+    "# and Bluetooth MX Master mice so the Omarchy MX Master plugin runs unprivileged.",
+    "",
+    "# Logi Bolt USB receiver (046d:c548) and Unifying receivers",
+    "SUBSYSTEM==\"hidraw\", ATTRS{idVendor}==\"046d\", ATTRS{idProduct}==\"c548\", TAG+=\"uaccess\"",
+    "SUBSYSTEM==\"hidraw\", ATTRS{idVendor}==\"046d\", ATTRS{idProduct}==\"c52b\", TAG+=\"uaccess\"",
+    "SUBSYSTEM==\"hidraw\", ATTRS{idVendor}==\"046d\", ATTRS{idProduct}==\"c52f\", TAG+=\"uaccess\"",
+    "SUBSYSTEM==\"hidraw\", ATTRS{idVendor}==\"046d\", ATTRS{idProduct}==\"c532\", TAG+=\"uaccess\"",
+    "SUBSYSTEM==\"hidraw\", ATTRS{idVendor}==\"046d\", ATTRS{idProduct}==\"c534\", TAG+=\"uaccess\"",
+    "",
+    "# Direct Bluetooth LE MX Master / MX Anywhere mice (HID bus 0005, vendor 046D)",
+    "SUBSYSTEM==\"hidraw\", KERNELS==\"0005:046D:B034.*\", TAG+=\"uaccess\"",
+    "SUBSYSTEM==\"hidraw\", KERNELS==\"0005:046D:B023.*\", TAG+=\"uaccess\"",
+    "SUBSYSTEM==\"hidraw\", KERNELS==\"0005:046D:B028.*\", TAG+=\"uaccess\"",
+    "SUBSYSTEM==\"hidraw\", KERNELS==\"0005:046D:B019.*\", TAG+=\"uaccess\"",
+    "SUBSYSTEM==\"hidraw\", KERNELS==\"0005:046D:B037.*\", TAG+=\"uaccess\"",
+    "SUBSYSTEM==\"hidraw\", KERNELS==\"0005:046D:B025.*\", TAG+=\"uaccess\""
+].join("\n") + "\n";
+
+// argv for the optional in-panel installer. Root runs only fixed system
+// binaries with this constant script; nothing is read, executed, or copied
+// from the (user-writable) plugin checkout.
+function udevInstallCommand() {
+    var script = [
+        "set -eu",
+        "umask 022",
+        "tmp=$(/usr/bin/mktemp /etc/udev/rules.d/.60-omarchy-mxmaster.XXXXXX)",
+        "trap '/usr/bin/rm -f \"$tmp\"' EXIT",
+        "/usr/bin/cat > \"$tmp\" <<'RULES'",
+        UDEV_RULE + "RULES",
+        "/usr/bin/chmod 0644 \"$tmp\"",
+        "/usr/bin/mv -f \"$tmp\" " + UDEV_RULE_PATH,
+        "trap - EXIT",
+        "/usr/bin/udevadm control --reload-rules",
+        "/usr/bin/udevadm trigger --subsystem-match=hidraw"
+    ].join("\n");
+    return ["/usr/bin/pkexec", "/usr/bin/sh", "-c", script];
+}
+
 var BUTTON_META = [
     { id: "gesture", label: "Thumb Button", hint: "Under thumb rest (supports click + 4-way gestures)" },
     { id: "mode_shift", label: "Top Button", hint: "Behind scroll wheel (default: Ratchet / Free-spin)" },

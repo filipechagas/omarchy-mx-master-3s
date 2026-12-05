@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are documented in this file.
 
+## 0.1.2
+
+- Security: the optional **Install udev Rule** button no longer runs or copies anything from the user-writable plugin folder as root. `pkexec` now runs only fixed system binaries (`/usr/bin/sh`, `mktemp`, `cat`, `chmod`, `mv`, `udevadm`) with the rule text embedded in the plugin code, and writes it atomically to `/etc/udev/rules.d/60-omarchy-mxmaster.rules`.
+- Removed `scripts/install-udev.sh`. Manual setup in the README is now a reviewable `sudo tee` command with the rule inline.
+- Tests keep the embedded rule, the README command, and the reference `scripts/60-omarchy-mxmaster.rules` byte-identical, and run the install script against a temporary directory.
+
 ## 0.1.1
 
 - Fix the mouse repeatedly disconnecting a moment after power-on or wake. A late HID++ reply could be matched to the wrong request during feature discovery, shifting the feature-index table so a routine read was sent to Easy-Switch `setCurrentHost`, forcing the mouse to drop its link every few seconds.

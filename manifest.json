@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.filipechagas.mxmaster",
   "name": "MX Master 3S",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "author": "Filipe Chagas",
   "license": "MIT",
   "description": "Battery, DPI, MagSpeed SmartShift, thumbwheel, and button/gesture customization for Logitech MX Master 3S.",

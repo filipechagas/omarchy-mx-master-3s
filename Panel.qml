@@ -30,7 +30,9 @@ Ui.Panel {
     readonly property bool verticalBar: dynamicProperty(bar, "vertical") === true
     readonly property var barFontFamily: dynamicProperty(bar, "fontFamily")
     readonly property string fontFamily: typeof barFontFamily === "string" ? barFontFamily : Commons.Style.font.family
-    readonly property color fg: root.barForeground
+    // Popup content sits on the popup surface, not the bar: barForeground adapts
+    // to the wallpaper when the bar is transparent and can turn dark there.
+    readonly property color fg: root.bar ? root.dynamicProperty(root.bar, "foreground") : Commons.Color.foreground
     readonly property color accent: Commons.Color.accent
     readonly property color mutedColor: Qt.darker(root.fg, 1.4)
     readonly property int captionSize: Commons.Style.fontToken("caption", Commons.Style.fontPx(0.833))
@@ -188,7 +190,7 @@ Ui.Panel {
             Text {
                 text: root.view.barIcon
                 textFormat: Text.PlainText
-                color: root.fg
+                color: root.barForeground
                 font.family: root.fontFamily
                 font.pixelSize: Commons.Style.barToken("icon-font", 13)
                 Accessible.ignored: true
@@ -198,7 +200,7 @@ Ui.Panel {
                 visible: !root.verticalBar && root.view.barPercentText !== ""
                 text: root.view.barPercentText
                 textFormat: Text.PlainText
-                color: root.fg
+                color: root.barForeground
                 font.family: root.fontFamily
                 font.pixelSize: root.bodySmallSize
                 font.bold: true

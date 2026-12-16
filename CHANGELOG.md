@@ -2,6 +2,10 @@
 
 All notable changes to this plugin are documented in this file.
 
+## 0.1.3
+
+- Fix unreadable panel text when the Omarchy bar is transparent. The panel took its text color from the bar's wallpaper-adaptive foreground, which turns dark over a light wallpaper while the panel keeps its dark surface. Panel content now uses the theme foreground, as Omarchy's built-in panels do; the bar icon still follows the wallpaper.
+
 ## 0.1.2
 
 - Security: the optional **Install udev Rule** button no longer runs or copies anything from the user-writable plugin folder as root. `pkexec` now runs only fixed system binaries (`/usr/bin/sh`, `mktemp`, `cat`, `chmod`, `mv`, `udevadm`) with the rule text embedded in the plugin code, and writes it atomically to `/etc/udev/rules.d/60-omarchy-mxmaster.rules`.

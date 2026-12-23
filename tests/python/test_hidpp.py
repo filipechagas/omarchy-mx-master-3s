@@ -59,6 +59,16 @@ class HidppProtocolTests(unittest.TestCase):
         self.assertTrue(descriptor_supports_hidpp(bolt_desc))
         self.assertFalse(descriptor_supports_hidpp(mouse_desc))
 
+    def test_descriptor_detection_bluetooth(self):
+        # Exact descriptor from an MX Master 3S For Mac over Bluetooth LE (046d:b034)
+        ble_desc = bytes.fromhex(
+            "05010902a10185020901a100951075011500250105091901291081"
+            "0205011601f826ff07750c95020930093181061581257f75089501"
+            "093881069501050c0a38028106c0c0"
+            "0643ff0a0202a101851175089513150026ff000902810009029100c0"
+        )
+        self.assertTrue(descriptor_supports_hidpp(ble_desc))
+
     def test_long_report_framing(self):
         pkt = build_long_report(1, 0x05, 0x03, bytes([0x00, 0x06, 0x40]))
         self.assertEqual(len(pkt), 20)

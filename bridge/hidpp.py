@@ -234,12 +234,13 @@ def parse_hid_id(hid_id: str) -> tuple[int, int, int] | None:
 def descriptor_supports_hidpp(descriptor: bytes) -> bool:
     """Check whether a USB/BLE HID report descriptor declares HID++ reports.
 
-    HID++ devices declare vendor usage page 0xFF00 (`06 00 ff`) and long report
-    ID 0x11 (`85 11`) or short report ID 0x10 (`85 10`).
+    HID++ devices declare vendor usage page 0xFF00 (`06 00 ff`), or 0xFF43
+    (`06 43 ff`) over Bluetooth LE, and long report ID 0x11 (`85 11`) or short
+    report ID 0x10 (`85 10`).
     """
     if not descriptor:
         return False
-    has_vendor_page = b"\x06\x00\xff" in descriptor
+    has_vendor_page = b"\x06\x00\xff" in descriptor or b"\x06\x43\xff" in descriptor
     has_long = b"\x85\x11" in descriptor
     has_short = b"\x85\x10" in descriptor
     return has_vendor_page and (has_long or has_short)

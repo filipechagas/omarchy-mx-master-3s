@@ -418,6 +418,17 @@ def parse_thumbwheel_event(params: bytes) -> dict:
     }
 
 
+def parse_hires_wheel_event(params: bytes) -> dict:
+    if len(params) < 3:
+        return {"delta": 0, "hires": False}
+    flags = params[0]
+    (delta,) = struct.unpack(">h", params[1:3])
+    return {
+        "delta": delta,
+        "hires": bool(flags & 0x10),
+    }
+
+
 class HidppTransport:
     """Low-level non-blocking hidraw transport supporting request/reply and async events."""
 
@@ -827,6 +838,8 @@ class MxMasterDevice:
                 return HidppEvent(kind="raw_xy", payload={"dx": dx, "dy": dy})
         elif feature_id == FEAT_THUMBWHEEL and r_fn == 0:
             return HidppEvent(kind="thumbwheel", payload=parse_thumbwheel_event(params))
+        elif feature_id == FEAT_HIRES_WHEEL and r_fn == 0:
+            return HidppEvent(kind="wheel", payload=parse_hires_wheel_event(params))
         elif feature_id == FEAT_UNIFIED_BATTERY and r_fn == 0:
             return HidppEvent(kind="battery", payload={"battery": parse_unified_battery(params)})
         elif feature_id == FEAT_BATTERY_STATUS and r_fn == 0:

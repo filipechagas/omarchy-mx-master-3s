@@ -13,17 +13,18 @@ An Omarchy shell plugin to manage **Logitech MX Master 3S** mice natively on Lin
 - **MagSpeed Scroll Wheel & SmartShift**:
   - Toggle **Ratchet** / **Free-spin** (also right-click the bar widget!).
   - Toggle **SmartShift auto-switch** and tune sensitivity (`1–100%`).
-  - Toggle **High-Resolution scrolling** and **Invert vertical scroll**.
+  - Toggle **High-Resolution scrolling**, **Invert vertical scroll**, and adjust per-device **Scroll Speed** (`10–200%`, `0.1×–2.0×`) live in Hyprland without affecting your touchpad.
 - **Thumb Wheel Customization**:
-  - Horizontal scroll (default), **Volume Up/Down**, **Switch Hyprland Workspaces**, **Switch Tabs** (`Ctrl+Tab` / `Ctrl+Shift+Tab`), or **Zoom In/Out**.
-  - Toggle **Invert horizontal scroll**.
-- **Button Remapping & 4-Way Gestures**:
-  - Customize **Thumb Button**, **Top (Mode Shift) Button**, **Middle Click**, **Back Button**, and **Forward Button**.
-  - Bind any button or swipe direction (**Click**, **Swipe Up**, **Swipe Down**, **Swipe Left**, **Swipe Right**) to:
-    - **Keyboard shortcuts** emitted natively via `/dev/uinput` (e.g. `Ctrl+C`, `Ctrl+Shift+T`, `Super+Space`, `XF86AudioPlay`).
-    - **Hyprland dispatchers** via `hyprctl dispatch` (e.g. `workspace r+1`, `fullscreen 1`, `togglefloating`, `togglespecialworkspace`).
+  - Horizontal scroll (default), **Scrolling Workspace** (moves columns with `hl.dsp.layout("move ±col")` and optionally auto-enables Hyprland's scrolling layout on the first tick), **Switch Active Application**, **Focus Left / Right Window**, **Switch Grouped Windows**, **Switch Workspaces**, or **Volume Up/Down (PipeWire `wpctl`)**.
+  - Tune **Step Threshold** (`5–120`) and toggle **Invert horizontal scroll**.
+- **Button Remapping & Thumb Shift Modifier**:
+  - Customize **Top (Mode Shift) Button**, **Middle Click**, **Back Button**, and **Forward Button**, and use the **Thumb Button (Shift)** as a dedicated modifier for all six top-of-mouse controls (**Left Click**, **Right Click**, **Scroll Up**, **Scroll Down**, **Scroll Wheel Click**, and **Top Button**).
+  - Bind any button or Shift chord to:
+    - **Hyprland dispatchers** via `hyprctl dispatch` (supports both Hyprlang and Hyprland 0.57+ Lua configs, e.g. `workspace r+1`, `fullscreen 1`, `togglefloating`, `cyclenext`, `togglespecialworkspace`).
     - **Mouse functions** (`toggle_smartshift`, `cycle_dpi`, `dpi_up`, `dpi_down`, `next_host`).
-    - **Shell / Omarchy commands** (e.g. `omarchy capture screenshot`, `omarchy toggle nightlight`).
+    - **Shell / Omarchy commands** (e.g. `omarchy menu`, `omarchy capture screenshot`, `omarchy toggle nightlight`).
+  - **Expanded Hyprland Features** (opt-in toggle in the **Device** tab): unlocks tiling pane resize/swap/split/group presets and a native **Hyprland Window Menu** overlay (`omarchy-shell io.github.filipechagas.mxmaster toggleWindowMenu`) for step-resizing and managing the active tiling pane (e.g. via **Shift + Right Click**).
+  - **No `/dev/uinput` required**: synthetic keyboard shortcuts have been removed so `/dev/uinput` stays locked to `root`.
 - **Easy-Switch Hosts**: View paired Easy-Switch slots (`1`–`3`) and switch hosts directly from the Device tab.
 - **Transport Support**: Works over **Logi Bolt USB receiver** (`046d:c548`), **Unifying receiver** (`046d:c52b`), and **Bluetooth LE** (`046d:b034`).
 
@@ -64,8 +65,8 @@ An Omarchy shell plugin to manage **Logitech MX Master 3S** mice natively on Lin
     EOF
     sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=hidraw
     ```
-  - After installing a udev rule manually, open the panel and click **Retry** (or **Device → Refresh Device**) so the bridge reconnects and applies your button/gesture diversions.
-- **User write access to `/dev/uinput`** (optional — required only for **Keyboard Shortcut** bindings like `Super+Space` or `Ctrl+C`). **Hyprland Dispatchers** (compatible with both Hyprlang and Hyprland 0.57+ Lua configs), **Shell / Omarchy Commands** (such as `omarchy menu`), mouse functions, DPI, scroll, and battery all work without opening `/dev/uinput`.
+  - After installing a udev rule manually, open the panel and click **Retry** (or **Device → Refresh Device**) so the bridge reconnects and applies your button diversions.
+- **No `/dev/uinput` permissions needed**: all button actions, Shift chords, thumbwheel modes (including PipeWire volume via `wpctl`), and Hyprland dispatchers work without opening `/dev/uinput`.
 
 ## Install
 

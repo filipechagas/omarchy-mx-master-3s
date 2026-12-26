@@ -20,6 +20,7 @@ echo "== Qt 6 QML syntax"
 if [[ -x $qt_bin/qmlformat ]]; then
   "$qt_bin/qmlformat" Service.qml >/dev/null
   "$qt_bin/qmlformat" Panel.qml >/dev/null
+  "$qt_bin/qmlformat" WindowMenu.qml >/dev/null
   echo "ok"
 else
   echo "SKIP (Qt 6 qmlformat not found)"

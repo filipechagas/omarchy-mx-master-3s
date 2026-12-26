@@ -93,6 +93,32 @@ Item {
         sendCommand("reset_defaults", {});
     }
 
+    function setExpandedHyprland(enabled) {
+        sendCommand("set_expanded_hyprland", { enabled: enabled === true });
+        if (!enabled)
+            windowMenu.close();
+    }
+
+    function hyprDispatch(expr) {
+        sendCommand("hypr_dispatch", { expr: String(expr || "") });
+    }
+
+    function toggleWindowMenu() {
+        if (!(deviceState && deviceState.config && deviceState.config.expandedHyprland))
+            return;
+        windowMenu.toggle();
+    }
+
+    function openWindowMenu() {
+        if (!(deviceState && deviceState.config && deviceState.config.expandedHyprland))
+            return;
+        windowMenu.open();
+    }
+
+    function closeWindowMenu() {
+        windowMenu.close();
+    }
+
     function installUdevRule() {
         if (udevInstalling)
             return;
@@ -153,6 +179,16 @@ Item {
 
         function toggleSmartShift(): void { root.toggleSmartShift(); }
         function refresh(): void { root.refresh(); }
+        function toggleWindowMenu(): void { root.toggleWindowMenu(); }
+        function openWindowMenu(): void { root.openWindowMenu(); }
+        function closeWindowMenu(): void { root.closeWindowMenu(); }
+    }
+
+    WindowMenu {
+        id: windowMenu
+        onDispatchRequested: function (expr, closeAfter) {
+            root.hyprDispatch(expr);
+        }
     }
 
     Timer {

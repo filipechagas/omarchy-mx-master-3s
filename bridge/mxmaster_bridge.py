@@ -7,6 +7,7 @@ import json
 import os
 import select
 import signal
+import subprocess
 import sys
 import time
 from typing import Any
@@ -17,7 +18,7 @@ _PLUGIN_DIR = os.path.dirname(_BRIDGE_DIR)
 if _PLUGIN_DIR not in sys.path:
     sys.path.insert(0, _PLUGIN_DIR)
 
-from bridge.actions import ActionRunner, InputEngine
+from bridge.actions import ActionRunner, InputEngine, ShiftSpec, action_to_hypr_lua
 from bridge.config import (
     BUTTON_ORDER,
     button_needs_diversion,
@@ -49,7 +50,6 @@ from bridge.hidpp import (
     discover_hidraw_candidates,
     find_and_open_mouse,
 )
-from bridge.uinput_emitter import UinputEmitter
 
 PROTOCOL_VERSION = 1
 BATTERY_POLL_SECONDS = 60.0
@@ -67,13 +67,15 @@ class MxMasterBridge:
         self.cfg_path = cfg_path or config_path()
         self.config, self._config_existed = load_config(self.cfg_path)
         self.device: MxMasterDevice | None = None
-        self.uinput = UinputEmitter()
         self.runner = ActionRunner(
-            uinput=self.uinput,
             on_mouse_action=self._handle_mouse_action,
             on_feedback=self._handle_action_feedback,
         )
-        self.input_engine = InputEngine(self.runner)
+        self.input_engine = InputEngine(
+            self.runner,
+            on_shift_state_change=self._handle_shift_state_change,
+            on_ensure_scrolling_workspace=self._ensure_scrolling_workspace,
+        )
 
         self.status: str = "disconnected"  # connected | permission_denied | disconnected
         self.error_code: str = ""
@@ -189,7 +191,7 @@ class MxMasterBridge:
             "hires": hires_obj,
             "thumbwheel": tw_obj,
             "hosts": hosts_obj,
-            "uinputAvailable": os.access("/dev/uinput", os.W_OK),
+            "uinputAvailable": False,
             "configPath": self.cfg_path,
             "config": self.config,
             "lastFeedback": self.last_feedback,
@@ -212,9 +214,126 @@ class MxMasterBridge:
         try:
             for cid in BUTTON_CIDS.values():
                 dev.set_button_reporting(cid, divert=False, raw_xy=False)
+            if dev.has_feature(FEAT_HIRES_WHEEL):
+                hw = dev.read_hires_wheel()
+                dev.set_hires_wheel(
+                    hires=hw.hires if hw else True,
+                    invert=hw.invert if hw else False,
+                    divert=False,
+                )
             if dev.has_feature(FEAT_THUMBWHEEL):
                 tw = dev.read_thumbwheel()
                 dev.set_thumbwheel(invert=tw.invert if tw else False, divert=False)
+        except HidppError:
+            pass
+
+    def _clear_hypr_shift_binds(self) -> None:
+        lua = (
+            "if _G.mxmaster_shift_timer then "
+            "pcall(function() _G.mxmaster_shift_timer:stop() end) "
+            "_G.mxmaster_shift_timer = nil end\n"
+            "if _G.mxmaster_shift_binds then "
+            "for _, kb in pairs(_G.mxmaster_shift_binds) do "
+            "if kb ~= nil and tostring(kb) ~= 'HL.Keybind(expired)' then "
+            "kb:set_enabled(false); kb:remove() end end "
+            "_G.mxmaster_shift_binds = nil end"
+        )
+        try:
+            subprocess.run(
+                ["hyprctl", "eval", lua],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=1.0,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    def _install_hypr_shift_binds(self, left_act: dict[str, Any] | None, right_act: dict[str, Any] | None) -> None:
+        entries: list[tuple[str, str]] = []
+        if left_act:
+            expr = action_to_hypr_lua(left_act)
+            if expr:
+                entries.append(("mouse:272", expr))
+        if right_act:
+            expr = action_to_hypr_lua(right_act)
+            if expr:
+                entries.append(("mouse:273", expr))
+        if not entries:
+            return
+        lines = [
+            "if _G.mxmaster_shift_timer then pcall(function() _G.mxmaster_shift_timer:stop() end) _G.mxmaster_shift_timer = nil end",
+            "if _G.mxmaster_shift_binds then for _, kb in pairs(_G.mxmaster_shift_binds) do if kb ~= nil and tostring(kb) ~= 'HL.Keybind(expired)' then kb:set_enabled(false); kb:remove() end end end",
+            "_G.mxmaster_shift_binds = {}",
+        ]
+        for key, expr in entries:
+            lines.append(f'_G.mxmaster_shift_binds["{key}"] = hl.bind("{key}", {expr})')
+        # 10-second safety fallback so Left/Right Click can never get stuck if the bridge exits unexpectedly.
+        lines.append(
+            "_G.mxmaster_shift_timer = hl.timer(function() "
+            "if _G.mxmaster_shift_binds then "
+            "for _, kb in pairs(_G.mxmaster_shift_binds) do "
+            "if kb ~= nil and tostring(kb) ~= 'HL.Keybind(expired)' then kb:set_enabled(false); kb:remove() end end "
+            "_G.mxmaster_shift_binds = nil end "
+            "_G.mxmaster_shift_timer = nil end, { timeout = 10000, type = 'oneshot' })"
+        )
+        try:
+            subprocess.run(
+                ["hyprctl", "eval", "\n".join(lines)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=1.0,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    def _handle_shift_state_change(self, spec: ShiftSpec) -> None:
+        """Dynamically intercept top-of-mouse buttons & scroll wheel while Thumb button is held."""
+        dev = self.device
+        if not spec.active:
+            self._clear_hypr_shift_binds()
+            if dev is None:
+                return
+            try:
+                buttons = self.config.get("buttons") or {}
+                for btn_id in ("middle", "mode_shift"):
+                    d, r = button_needs_diversion(buttons.get(btn_id) or {})
+                    dev.set_button_reporting(BUTTON_CIDS[btn_id], divert=d, raw_xy=r)
+                if dev.has_feature(FEAT_HIRES_WHEEL):
+                    sc_cfg = self.config.get("scroll") or {}
+                    dev.set_hires_wheel(
+                        hires=bool(sc_cfg.get("hires", True)),
+                        invert=bool(sc_cfg.get("invertVertical", False)),
+                        divert=False,
+                    )
+            except HidppError:
+                pass
+            return
+
+        if spec.left_click or spec.right_click:
+            self._install_hypr_shift_binds(spec.left_click, spec.right_click)
+        if dev is None:
+            return
+        try:
+            buttons = self.config.get("buttons") or {}
+            if spec.need_middle:
+                d, _ = button_needs_diversion(buttons.get("middle") or {})
+                if not d:
+                    dev.set_button_reporting(BUTTON_CIDS["middle"], divert=True, raw_xy=False)
+            if spec.need_top:
+                d, _ = button_needs_diversion(buttons.get("mode_shift") or {})
+                if not d:
+                    dev.set_button_reporting(BUTTON_CIDS["mode_shift"], divert=True, raw_xy=False)
+            if spec.need_wheel and dev.has_feature(FEAT_HIRES_WHEEL):
+                sc_cfg = self.config.get("scroll") or {}
+                dev.set_hires_wheel(
+                    hires=bool(sc_cfg.get("hires", True)),
+                    invert=bool(sc_cfg.get("invertVertical", False)),
+                    divert=True,
+                )
         except HidppError:
             pass
 
@@ -226,6 +345,75 @@ class MxMasterBridge:
             if exc.code == "io_error":
                 raise
             return current, False
+
+    def _ensure_scrolling_workspace(self) -> bool:
+        """Switch active workspace to scrolling layout if needed. Returns True if a switch was triggered."""
+        try:
+            res = subprocess.run(
+                ["hyprctl", "activeworkspace", "-j"],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=1.0,
+                check=False,
+            )
+            if res.returncode == 0:
+                ws = json.loads(res.stdout)
+                if isinstance(ws, dict) and ws.get("tiledLayout") == "scrolling":
+                    return False
+            subprocess.Popen(
+                ["omarchy-hyprland-workspace-layout-toggle", "scrolling"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            return True
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return False
+
+    def _apply_hypr_scroll_speed(self, speed_percent: int) -> None:
+        """Apply per-device scroll_factor to Logitech/MX mice in Hyprland Lua."""
+        factor = max(0.1, min(2.0, round(int(speed_percent) / 100.0, 2)))
+        try:
+            res = subprocess.run(
+                ["hyprctl", "devices", "-j"],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=1.5,
+                check=False,
+            )
+            if res.returncode != 0:
+                return
+            data = json.loads(res.stdout)
+            mice = data.get("mice") if isinstance(data, dict) else None
+            if not isinstance(mice, list):
+                return
+            targets = [
+                str(m["name"])
+                for m in mice
+                if isinstance(m, dict)
+                and isinstance(m.get("name"), str)
+                and ("logitech" in m["name"].lower() or "mx-master" in m["name"].lower() or "mx master" in m["name"].lower())
+                and "consumer-control" not in m["name"].lower()
+            ]
+            if not targets:
+                return
+            lua = "\n".join(
+                f"hl.device({{ name = {json.dumps(name)}, scroll_factor = {factor:.2f} }})"
+                for name in targets
+            )
+            subprocess.run(
+                ["hyprctl", "eval", lua],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=1.5,
+                check=False,
+            )
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
 
     def _apply_config_to_device(self, sync_initial_from_hw: bool = False) -> None:
         dev = self.device
@@ -297,6 +485,7 @@ class MxMasterBridge:
 
         if dev.has_feature(FEAT_REPROG_CONTROLS_V4):
             self._apply_button_diversions(dev)
+        self._apply_hypr_scroll_speed(int((self.config.get("scroll") or {}).get("scrollSpeed", 100)))
         self._needs_resync = False
 
     def _refresh_light(self) -> None:
@@ -448,6 +637,9 @@ class MxMasterBridge:
             elif event.kind == "thumbwheel":
                 saw_activity = True
                 self.input_engine.handle_thumbwheel(event.payload, self.config)
+            elif event.kind == "wheel":
+                saw_activity = True
+                self.input_engine.handle_wheel(event.payload, self.config)
             elif event.kind == "battery":
                 saw_activity = True
                 self.battery = event.payload["battery"]
@@ -581,8 +773,15 @@ class MxMasterBridge:
                 sc["hires"] = bool(message["hires"])
             if "invertVertical" in message:
                 sc["invertVertical"] = bool(message["invertVertical"])
-            save_config(self.config, self.cfg_path)
-            if self.device:
+            if "scrollSpeed" in message:
+                try:
+                    sc["scrollSpeed"] = max(10, min(200, round(int(message["scrollSpeed"]) / 10) * 10))
+                except (TypeError, ValueError):
+                    pass
+            self.config = save_config(self.config, self.cfg_path)
+            if "scrollSpeed" in message:
+                self._apply_hypr_scroll_speed(self.config["scroll"]["scrollSpeed"])
+            if self.device and ("hires" in message or "invertVertical" in message):
                 try:
                     self.hires = self.device.set_hires_wheel(hires=sc["hires"], invert=sc["invertVertical"], divert=False)
                 except HidppError as exc:
@@ -601,6 +800,8 @@ class MxMasterBridge:
                 tw["mode"] = str(message["mode"])
             if "invertHorizontal" in message:
                 tw["invertHorizontal"] = bool(message["invertHorizontal"])
+            if "autoEnableScrolling" in message:
+                tw["autoEnableScrolling"] = bool(message["autoEnableScrolling"])
             if "stepThreshold" in message:
                 tw["stepThreshold"] = int(message["stepThreshold"])
             self.config = save_config(self.config, self.cfg_path)
@@ -648,6 +849,20 @@ class MxMasterBridge:
             self.error_code = "switched_host"
             self.error_message = f"Switched mouse to Host {host_idx + 1}."
             self.publish_state()
+            reply_ok()
+            return
+
+        if method == "set_expanded_hyprland":
+            self.config["expandedHyprland"] = bool(message.get("enabled", False))
+            self.config = save_config(self.config, self.cfg_path)
+            self.publish_state()
+            reply_ok()
+            return
+
+        if method == "hypr_dispatch":
+            expr = str(message.get("expr", "")).strip()
+            if expr:
+                self.runner.execute({"type": "hypr", "value": expr}, source="window_menu")
             reply_ok()
             return
 
@@ -735,8 +950,8 @@ class MxMasterBridge:
                     else:
                         self.connect()
 
+        self._clear_hypr_shift_binds()
         self._disconnect_device(restore_defaults=True)
-        self.uinput.close()
         return 0
 
 

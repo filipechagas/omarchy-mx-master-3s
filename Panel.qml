@@ -47,9 +47,10 @@ Ui.Panel {
     readonly property int currentDpi: view.dpi
     readonly property var dpiPresets: (cfg && cfg.dpiPresets && cfg.dpiPresets.length > 0) ? cfg.dpiPresets : [800, 1000, 1600, 2400, 3200]
     readonly property var smartshiftCfg: (cfg && cfg.smartshift) ? cfg.smartshift : ({ wheelMode: "ratchet", enabled: true, sensitivity: 50, torque: 50 })
-    readonly property var scrollCfg: (cfg && cfg.scroll) ? cfg.scroll : ({ hires: true, invertVertical: false })
-    readonly property var thumbCfg: (cfg && cfg.thumbwheel) ? cfg.thumbwheel : ({ mode: "default", invertHorizontal: false, stepThreshold: 120 })
+    readonly property var scrollCfg: (cfg && cfg.scroll) ? cfg.scroll : ({ hires: true, invertVertical: false, scrollSpeed: 100 })
+    readonly property var thumbCfg: (cfg && cfg.thumbwheel) ? cfg.thumbwheel : ({ mode: "default", invertHorizontal: false, stepThreshold: 20, autoEnableScrolling: true })
     readonly property var buttonsCfg: (cfg && cfg.buttons) ? cfg.buttons : ({})
+    readonly property bool expandedHyprland: !!(cfg && cfg.expandedHyprland === true)
 
     visible: true
     implicitWidth: barButton.implicitWidth
@@ -89,6 +90,17 @@ Ui.Panel {
             if (!draft.gestures[d])
                 draft.gestures[d] = { type: "none", value: "" };
         }
+        if (btnId === "gesture") {
+            if (draft.chordsEnabled === undefined)
+                draft.chordsEnabled = false;
+            if (!draft.chords)
+                draft.chords = {};
+            for (var j = 0; j < Model.CHORD_ACTIONS.length; j++) {
+                var ck = Model.CHORD_ACTIONS[j].key;
+                if (!draft.chords[ck])
+                    draft.chords[ck] = { type: "none", value: "" };
+            }
+        }
         editorDraft = draft;
         editingButtonId = btnId;
         bodyFlickable.contentY = 0;
@@ -115,6 +127,16 @@ Ui.Panel {
         editorDraft = next;
     }
 
+    function updateDraftChord(chordKey, actionObj) {
+        if (!editorDraft)
+            return;
+        var next = Model.cloneJson(editorDraft);
+        if (!next.chords)
+            next.chords = {};
+        next.chords[chordKey] = actionObj;
+        editorDraft = next;
+    }
+
     function updateDraftField(field, value) {
         if (!editorDraft)
             return;
@@ -126,15 +148,32 @@ Ui.Panel {
     function saveButtonEditor() {
         if (!hasService || !editingButtonId || !editorDraft)
             return;
-        service.setButton(editingButtonId, editorDraft);
+        var toSave = Model.cloneJson(editorDraft);
+        if (editingButtonId === "gesture") {
+            toSave.click = { type: "none", value: "" };
+            toSave.gesturesEnabled = false;
+            var anyChord = false;
+            var chords = toSave.chords || {};
+            for (var i = 0; i < Model.CHORD_ACTIONS.length; i++) {
+                var act = chords[Model.CHORD_ACTIONS[i].key];
+                if (act && act.type && act.type !== "none" && act.type !== "default") {
+                    anyChord = true;
+                    break;
+                }
+            }
+            toSave.chordsEnabled = anyChord;
+        } else {
+            toSave.gesturesEnabled = false;
+        }
+        service.setButton(editingButtonId, toSave);
         closeButtonEditor();
     }
 
     function resetCurrentButton() {
         if (!hasService || !editingButtonId)
             return;
-        service.setButton(editingButtonId, {
-            click: { type: "default", value: "" },
+        var payload = {
+            click: { type: editingButtonId === "gesture" ? "none" : "default", value: "" },
             gesturesEnabled: false,
             threshold: 55,
             gestures: {
@@ -143,7 +182,19 @@ Ui.Panel {
                 left: { type: "none", value: "" },
                 right: { type: "none", value: "" }
             }
-        });
+        };
+        if (editingButtonId === "gesture") {
+            payload.chordsEnabled = false;
+            payload.chords = {
+                left_click: { type: "none", value: "" },
+                right_click: { type: "none", value: "" },
+                scroll_up: { type: "none", value: "" },
+                scroll_down: { type: "none", value: "" },
+                middle_click: { type: "none", value: "" },
+                top_button: { type: "none", value: "" }
+            };
+        }
+        service.setButton(editingButtonId, payload);
         closeButtonEditor();
     }
 
@@ -216,8 +267,8 @@ Ui.Panel {
         bar: root.bar
         open: root.opened
         focusTarget: keyCatcher
-        contentWidth: fittedContentWidth(Commons.Style.space(420))
-        contentHeight: fittedContentHeight(contentColumn.implicitHeight, Commons.Style.space(620))
+        contentWidth: fittedContentWidth(Commons.Style.space(640))
+        contentHeight: fittedContentHeight(contentColumn.implicitHeight, Commons.Style.space(1100))
 
         Ui.PanelKeyCatcher {
             id: keyCatcher
@@ -665,6 +716,53 @@ Ui.Panel {
                                 fontFamily: root.fontFamily
                                 onClicked: if (root.hasService) root.service.setScroll({ invertVertical: !root.scrollCfg.invertVertical })
                             }
+
+                            Column {
+                                width: parent.width
+                                spacing: Commons.Style.space(4)
+
+                                Row {
+                                    width: parent.width
+
+                                    Text {
+                                        text: "Scroll Speed"
+                                        textFormat: Text.PlainText
+                                        color: root.mutedColor
+                                        font.family: root.fontFamily
+                                        font.pixelSize: root.bodySmallSize
+                                    }
+
+                                    Item {
+                                        width: Math.max(0, parent.width - parent.children[0].implicitWidth - scrollSpeedVal.implicitWidth)
+                                        height: 1
+                                    }
+
+                                    Text {
+                                        id: scrollSpeedVal
+                                        text: Math.round(scrollSpeedSlider.liveValue) + "% (" + (Math.round(scrollSpeedSlider.liveValue) / 100).toFixed(1) + "×)"
+                                        textFormat: Text.PlainText
+                                        color: root.fg
+                                        font.family: root.fontFamily
+                                        font.pixelSize: root.bodySmallSize
+                                        font.bold: true
+                                    }
+                                }
+
+                                Ui.PanelSlider {
+                                    id: scrollSpeedSlider
+                                    width: parent.width
+                                    bar: root.bar
+                                    minimum: 10
+                                    maximum: 200
+                                    step: 10
+                                    integer: true
+                                    value: root.scrollCfg.scrollSpeed || 100
+                                    onReleased: function (val) {
+                                        if (root.hasService)
+                                            root.service.setScroll({ scrollSpeed: Math.round(val) });
+                                    }
+                                }
+                            }
                         }
 
                         Ui.PanelSeparator {
@@ -692,6 +790,66 @@ Ui.Panel {
                                 onChanged: function (val) {
                                     if (root.hasService)
                                         root.service.setThumbwheel({ mode: val });
+                                }
+                            }
+
+                            Ui.Toggle {
+                                visible: (root.thumbCfg.mode || "default") === "scrolling"
+                                width: parent.width
+                                label: "Auto-Enable Scrolling Workspace"
+                                description: "Switch active workspace to scrolling layout on the first thumb wheel tick"
+                                checked: root.thumbCfg.autoEnableScrolling !== false
+                                foreground: root.fg
+                                accent: root.accent
+                                fontFamily: root.fontFamily
+                                onClicked: if (root.hasService) root.service.setThumbwheel({ autoEnableScrolling: !(root.thumbCfg.autoEnableScrolling !== false) })
+                            }
+
+                            Column {
+                                visible: (root.thumbCfg.mode || "default") !== "default"
+                                width: parent.width
+                                spacing: Commons.Style.space(4)
+
+                                Row {
+                                    width: parent.width
+
+                                    Text {
+                                        text: "Step Threshold (lower = more responsive)"
+                                        textFormat: Text.PlainText
+                                        color: root.mutedColor
+                                        font.family: root.fontFamily
+                                        font.pixelSize: root.bodySmallSize
+                                    }
+
+                                    Item {
+                                        width: Math.max(0, parent.width - parent.children[0].implicitWidth - thumbStepVal.implicitWidth)
+                                        height: 1
+                                    }
+
+                                    Text {
+                                        id: thumbStepVal
+                                        text: String(Math.round(thumbStepSlider.liveValue))
+                                        textFormat: Text.PlainText
+                                        color: root.fg
+                                        font.family: root.fontFamily
+                                        font.pixelSize: root.bodySmallSize
+                                        font.bold: true
+                                    }
+                                }
+
+                                Ui.PanelSlider {
+                                    id: thumbStepSlider
+                                    width: parent.width
+                                    bar: root.bar
+                                    minimum: 5
+                                    maximum: 120
+                                    step: 5
+                                    integer: true
+                                    value: root.thumbCfg.stepThreshold || 20
+                                    onReleased: function (val) {
+                                        if (root.hasService)
+                                            root.service.setThumbwheel({ stepThreshold: Math.round(val) });
+                                    }
                                 }
                             }
 
@@ -724,7 +882,7 @@ Ui.Panel {
 
                         Text {
                             width: parent.width
-                            text: "Click any button to bind shortcuts, Hyprland dispatchers, Omarchy commands, or 4-way mouse gestures."
+                            text: "Click any button to bind Hyprland dispatchers, Omarchy commands, or shortcuts. Use Thumb Button (Shift) to modify top-of-mouse buttons and the scroll wheel."
                             textFormat: Text.PlainText
                             color: root.mutedColor
                             font.family: root.fontFamily
@@ -739,8 +897,8 @@ Ui.Panel {
                                 id: btnRow
                                 required property var modelData
                                 readonly property var btnCfg: root.buttonsCfg[modelData.id] || null
-                                readonly property string summary: Model.summarizeButton(btnCfg)
-                                readonly property bool customized: summary !== "Default" && summary !== "Hardware Default"
+                                readonly property string summary: Model.summarizeButton(btnCfg, modelData.id)
+                                readonly property bool customized: summary !== "Default" && summary !== "Hardware Default" && summary !== "No Shift bindings"
 
                                 width: parent.width
                                 implicitHeight: btnRowCol.implicitHeight + Commons.Style.space(16)
@@ -854,108 +1012,85 @@ Ui.Panel {
                             foreground: root.fg
                         }
 
-                        Ui.PanelSectionHeader {
-                            text: "CLICK ACTION"
-                            foreground: root.fg
-                            fontFamily: root.fontFamily
-                        }
-
-                        ActionEditor {
+                        Column {
+                            visible: root.editingButtonId !== "gesture"
                             width: parent.width
-                            action: root.editorDraft ? root.editorDraft.click : ({ type: "default", value: "" })
-                            allowDefault: true
-                            onEdited: function (nextAction) {
-                                root.updateDraftClick(nextAction);
+                            spacing: Commons.Style.space(8)
+
+                            Ui.PanelSectionHeader {
+                                text: "CLICK ACTION"
+                                foreground: root.fg
+                                fontFamily: root.fontFamily
                             }
-                        }
 
-                        Ui.PanelSeparator {
-                            foreground: root.fg
-                        }
-
-                        Ui.Toggle {
-                            width: parent.width
-                            label: "Directional Gestures"
-                            description: "Hold button and swipe Up, Down, Left, or Right"
-                            checked: root.editorDraft ? root.editorDraft.gesturesEnabled === true : false
-                            foreground: root.fg
-                            accent: root.accent
-                            fontFamily: root.fontFamily
-                            onClicked: if (root.editorDraft) root.updateDraftField("gesturesEnabled", !root.editorDraft.gesturesEnabled)
+                            ActionEditor {
+                                width: parent.width
+                                action: root.editorDraft ? root.editorDraft.click : ({ type: "default", value: "" })
+                                allowDefault: true
+                                onEdited: function (nextAction) {
+                                    root.updateDraftClick(nextAction);
+                                }
+                            }
                         }
 
                         Column {
-                            visible: root.editorDraft && root.editorDraft.gesturesEnabled === true
+                            visible: root.editingButtonId === "gesture"
                             width: parent.width
                             spacing: Commons.Style.space(10)
 
-                            Row {
-                                width: parent.width
-
-                                Text {
-                                    text: "Swipe Threshold"
-                                    textFormat: Text.PlainText
-                                    color: root.mutedColor
-                                    font.family: root.fontFamily
-                                    font.pixelSize: root.bodySmallSize
-                                }
-
-                                Item {
-                                    width: Math.max(0, parent.width - parent.children[0].implicitWidth - threshLabel.implicitWidth)
-                                    height: 1
-                                }
-
-                                Text {
-                                    id: threshLabel
-                                    text: Math.round(threshSlider.liveValue) + " px"
-                                    textFormat: Text.PlainText
-                                    color: root.fg
-                                    font.family: root.fontFamily
-                                    font.pixelSize: root.bodySmallSize
-                                    font.bold: true
-                                }
+                            Ui.PanelSectionHeader {
+                                text: "SHIFT MODIFIER BINDINGS"
+                                foreground: root.fg
+                                fontFamily: root.fontFamily
                             }
 
-                            Ui.PanelSlider {
-                                id: threshSlider
+                            Text {
                                 width: parent.width
-                                bar: root.bar
-                                minimum: 20
-                                maximum: 150
-                                step: 5
-                                integer: true
-                                value: root.editorDraft ? (root.editorDraft.threshold || 55) : 55
-                                onReleased: function (val) {
-                                    root.updateDraftField("threshold", Math.round(val));
-                                }
+                                text: "Hold the Thumb button to trigger these actions with the top-of-mouse buttons and scroll wheel. Leave unused entries Disabled."
+                                textFormat: Text.PlainText
+                                color: root.mutedColor
+                                font.family: root.fontFamily
+                                font.pixelSize: root.captionSize
+                                wrapMode: Text.WordWrap
                             }
 
-                            Repeater {
-                                model: Model.GESTURE_DIRECTIONS
+                            Grid {
+                                id: chordGrid
+                                width: parent.width
+                                columns: 2
+                                columnSpacing: Commons.Style.space(12)
+                                rowSpacing: Commons.Style.space(10)
+                                readonly property real cellW: (width - columnSpacing) / 2
 
-                                delegate: Column {
-                                    id: dirCol
-                                    required property var modelData
-                                    width: parent.width
-                                    spacing: Commons.Style.space(6)
+                                Repeater {
+                                    model: Model.CHORD_ACTIONS
 
-                                    Text {
-                                        text: dirCol.modelData.icon + "  " + dirCol.modelData.label.toUpperCase()
-                                        textFormat: Text.PlainText
-                                        color: root.fg
-                                        font.family: root.fontFamily
-                                        font.pixelSize: root.captionSize
-                                        font.bold: true
-                                    }
+                                    delegate: Column {
+                                        id: chordCol
+                                        required property var modelData
+                                        width: chordGrid.cellW
+                                        spacing: Commons.Style.space(4)
 
-                                    ActionEditor {
-                                        width: parent.width
-                                        action: (root.editorDraft && root.editorDraft.gestures && root.editorDraft.gestures[dirCol.modelData.key])
-                                            ? root.editorDraft.gestures[dirCol.modelData.key]
-                                            : ({ type: "none", value: "" })
-                                        allowDefault: false
-                                        onEdited: function (nextAction) {
-                                            root.updateDraftGesture(dirCol.modelData.key, nextAction);
+                                        Text {
+                                            text: chordCol.modelData.icon + "  " + chordCol.modelData.label.toUpperCase()
+                                            textFormat: Text.PlainText
+                                            color: root.fg
+                                            font.family: root.fontFamily
+                                            font.pixelSize: root.captionSize
+                                            font.bold: true
+                                            elide: Text.ElideRight
+                                            width: parent.width
+                                        }
+
+                                        ActionEditor {
+                                            width: parent.width
+                                            action: (root.editorDraft && root.editorDraft.chords && root.editorDraft.chords[chordCol.modelData.key])
+                                                ? root.editorDraft.chords[chordCol.modelData.key]
+                                                : ({ type: "none", value: "" })
+                                            allowDefault: false
+                                            onEdited: function (nextAction) {
+                                                root.updateDraftChord(chordCol.modelData.key, nextAction);
+                                            }
                                         }
                                     }
                                 }
@@ -1059,6 +1194,32 @@ Ui.Panel {
 
                         Column {
                             width: parent.width
+                            spacing: Commons.Style.space(8)
+
+                            Ui.PanelSectionHeader {
+                                text: "HYPRLAND FEATURES"
+                                foreground: root.fg
+                                fontFamily: root.fontFamily
+                            }
+
+                            Ui.Toggle {
+                                width: parent.width
+                                label: "Expanded Hyprland Features"
+                                description: "Enable tiling resize/swap presets and the Shift + Right Click window menu"
+                                checked: root.expandedHyprland
+                                foreground: root.fg
+                                accent: root.accent
+                                fontFamily: root.fontFamily
+                                onClicked: if (root.hasService) root.service.setExpandedHyprland(!root.expandedHyprland)
+                            }
+                        }
+
+                        Ui.PanelSeparator {
+                            foreground: root.fg
+                        }
+
+                        Column {
+                            width: parent.width
                             spacing: Commons.Style.space(6)
 
                             Ui.PanelSectionHeader {
@@ -1071,7 +1232,6 @@ Ui.Panel {
                             InfoRow { label: "Connection"; value: root.view.connection || "—" }
                             InfoRow { label: "HID++ Protocol"; value: Model.sanitizeText((root.stateData.device && root.stateData.device.protocol) || "—", 16) }
                             InfoRow { label: "Battery"; value: root.view.batteryPercent !== null ? (root.view.batteryPercent + "% (" + root.view.batteryStatusText + ")") : "—" }
-                            InfoRow { label: "Virtual Input"; value: root.stateData.uinputAvailable ? "/dev/uinput ready" : "Unavailable" }
                             InfoRow { label: "Device Node"; value: Model.sanitizeText((root.stateData.device && root.stateData.device.hidrawPath) || "—", 32) }
                         }
 
@@ -1164,7 +1324,7 @@ Ui.Panel {
         readonly property string currentType: (action && action.type) ? String(action.type) : (allowDefault ? "default" : "none")
         readonly property string currentValue: (action && action.value) ? String(action.value) : ""
         readonly property var typeOptions: allowDefault ? Model.ACTION_TYPE_OPTIONS : Model.ACTION_TYPE_OPTIONS.filter(function (o) { return o.value !== "default"; })
-        readonly property var presets: Model.presetsForType(currentType)
+        readonly property var presets: Model.presetsForType(currentType, root.expandedHyprland)
         readonly property bool needsValue: currentType !== "default" && currentType !== "none"
 
         spacing: Commons.Style.space(6)
@@ -1178,7 +1338,7 @@ Ui.Panel {
             fontFamily: root.fontFamily
             onChanged: function (newType) {
                 var defaultVal = "";
-                var nextPresets = Model.presetsForType(newType);
+                var nextPresets = Model.presetsForType(newType, root.expandedHyprland);
                 if (nextPresets.length > 0)
                     defaultVal = nextPresets[0].value;
                 editor.edited({ type: newType, value: defaultVal });
@@ -1205,11 +1365,9 @@ Ui.Panel {
             foreground: root.fg
             accent: root.accent
             font.family: root.fontFamily
-            placeholderText: editor.currentType === "key"
-                ? "Custom shortcut (e.g. Ctrl+Shift+T, Super+Space)"
-                : editor.currentType === "hypr"
-                    ? "Hyprland dispatch (e.g. workspace r+1)"
-                    : "Shell command (e.g. omarchy capture screenshot)"
+            placeholderText: editor.currentType === "hypr"
+                ? "Hyprland dispatch (e.g. workspace r+1)"
+                : "Shell command (e.g. omarchy menu)"
             Component.onCompleted: text = editor.currentValue
             Connections {
                 target: editor

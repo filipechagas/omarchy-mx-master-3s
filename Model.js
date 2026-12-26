@@ -48,7 +48,7 @@ function udevInstallCommand() {
 }
 
 var BUTTON_META = [
-    { id: "gesture", label: "Thumb Button", hint: "Under thumb rest (supports click + 4-way gestures)" },
+    { id: "gesture", label: "Thumb Button (Shift)", hint: "Hold as a Shift modifier for top-of-mouse buttons & scroll wheel" },
     { id: "mode_shift", label: "Top Button", hint: "Behind scroll wheel (default: Ratchet / Free-spin)" },
     { id: "middle", label: "Middle Click", hint: "Scroll wheel click" },
     { id: "back", label: "Back Button", hint: "Rear side button" },
@@ -62,9 +62,17 @@ var GESTURE_DIRECTIONS = [
     { key: "right", label: "Swipe Right", icon: "󰁔" }
 ];
 
+var CHORD_ACTIONS = [
+    { key: "left_click", label: "Shift + Left Click", icon: "󰍽" },
+    { key: "right_click", label: "Shift + Right Click", icon: "󰍽" },
+    { key: "scroll_up", label: "Shift + Scroll Up", icon: "󰁝" },
+    { key: "scroll_down", label: "Shift + Scroll Down", icon: "󰁅" },
+    { key: "middle_click", label: "Shift + Scroll Wheel Click", icon: "󰍽" },
+    { key: "top_button", label: "Shift + Top Button", icon: "󰍽" }
+];
+
 var ACTION_TYPE_OPTIONS = [
     { value: "default", label: "Hardware Default" },
-    { value: "key", label: "Keyboard Shortcut" },
     { value: "hypr", label: "Hyprland Dispatcher" },
     { value: "mouse", label: "Mouse Function" },
     { value: "command", label: "Shell / Omarchy Command" },
@@ -73,30 +81,17 @@ var ACTION_TYPE_OPTIONS = [
 
 var THUMBWHEEL_MODE_OPTIONS = [
     { value: "default", label: "Horizontal Scroll (Default)" },
-    { value: "volume", label: "Volume Up / Down" },
+    { value: "scrolling", label: "Scrolling Workspace" },
+    { value: "windows", label: "Switch Active Application (Next / Prev)" },
+    { value: "focus_lr", label: "Focus Left / Right Window" },
+    { value: "group", label: "Switch Grouped Windows" },
     { value: "workspaces", label: "Switch Workspaces" },
-    { value: "tabs", label: "Switch Tabs (Ctrl+Tab)" },
-    { value: "zoom", label: "Zoom In / Out (Ctrl+/-)" }
-];
-
-var KEY_PRESETS = [
-    { value: "Ctrl+C", label: "Copy (Ctrl+C)" },
-    { value: "Ctrl+V", label: "Paste (Ctrl+V)" },
-    { value: "Ctrl+Z", label: "Undo (Ctrl+Z)" },
-    { value: "Ctrl+Tab", label: "Next Tab (Ctrl+Tab)" },
-    { value: "Ctrl+Shift+Tab", label: "Previous Tab (Ctrl+Shift+Tab)" },
-    { value: "Ctrl+W", label: "Close Tab (Ctrl+W)" },
-    { value: "Ctrl+Shift+T", label: "Reopen Tab (Ctrl+Shift+T)" },
-    { value: "Super+Space", label: "App Launcher (Super+Space)" },
-    { value: "Alt+Tab", label: "Window Switcher (Alt+Tab)" },
-    { value: "XF86AudioPlay", label: "Play / Pause Media" },
-    { value: "XF86AudioNext", label: "Next Track" },
-    { value: "XF86AudioPrev", label: "Previous Track" },
-    { value: "XF86AudioMute", label: "Mute Audio" },
-    { value: "XF86AudioMicMute", label: "Mute Microphone" }
+    { value: "volume", label: "Volume Up / Down (PipeWire)" }
 ];
 
 var HYPR_PRESETS = [
+    { value: "cyclenext", label: "Next Window" },
+    { value: "cyclenext prev", label: "Previous Window" },
     { value: "workspace r+1", label: "Next Workspace" },
     { value: "workspace r-1", label: "Previous Workspace" },
     { value: "togglespecialworkspace", label: "Toggle Scratchpad" },
@@ -106,6 +101,20 @@ var HYPR_PRESETS = [
     { value: "killactive", label: "Close Active Window" },
     { value: "movefocus l", label: "Focus Left Window" },
     { value: "movefocus r", label: "Focus Right Window" }
+];
+
+var EXPANDED_HYPR_PRESETS = [
+    { value: "layoutmsg move +col", label: "Scroll Workspace Right" },
+    { value: "layoutmsg move -col", label: "Scroll Workspace Left" },
+    { value: "resizeactive -120 0", label: "Expand Pane Left" },
+    { value: "resizeactive 120 0", label: "Expand Pane Right" },
+    { value: "resizeactive 0 -120", label: "Expand Pane Up" },
+    { value: "resizeactive 0 120", label: "Expand Pane Down" },
+    { value: "swapwindow l", label: "Swap Pane Left" },
+    { value: "swapwindow r", label: "Swap Pane Right" },
+    { value: "togglesplit", label: "Toggle Split Direction" },
+    { value: "togglegroup", label: "Toggle Window Group" },
+    { value: "movetoscratchpad", label: "Move to Scratchpad" }
 ];
 
 var MOUSE_PRESETS = [
@@ -123,6 +132,10 @@ var COMMAND_PRESETS = [
     { value: "omarchy launch terminal", label: "Open Terminal" },
     { value: "omarchy launch browser", label: "Open Browser" },
     { value: "omarchy system lock", label: "Lock Screen" }
+];
+
+var EXPANDED_COMMAND_PRESETS = [
+    { value: "omarchy-shell io.github.filipechagas.mxmaster toggleWindowMenu", label: "Hyprland Window Menu" }
 ];
 
 function sanitizeText(raw, maxLen) {
@@ -172,11 +185,12 @@ function emptyState() {
         uinputAvailable: false,
         configPath: "",
         config: {
+            expandedHyprland: false,
             dpi: 1000,
             dpiPresets: [800, 1000, 1600, 2400, 3200],
             smartshift: { wheelMode: "ratchet", enabled: true, sensitivity: 50, torque: 50 },
-            scroll: { hires: true, invertVertical: false },
-            thumbwheel: { mode: "default", invertHorizontal: false, stepThreshold: 120 },
+            scroll: { hires: true, invertVertical: false, scrollSpeed: 100 },
+            thumbwheel: { mode: "default", invertHorizontal: false, stepThreshold: 20, autoEnableScrolling: true },
             buttons: {}
         },
         lastFeedback: ""
@@ -199,15 +213,13 @@ function parseLine(line) {
     }
 }
 
-function presetsForType(actionType) {
-    if (actionType === "key")
-        return KEY_PRESETS;
+function presetsForType(actionType, expandedHyprland) {
     if (actionType === "hypr")
-        return HYPR_PRESETS;
+        return expandedHyprland ? HYPR_PRESETS.concat(EXPANDED_HYPR_PRESETS) : HYPR_PRESETS;
     if (actionType === "mouse")
         return MOUSE_PRESETS;
     if (actionType === "command")
-        return COMMAND_PRESETS;
+        return expandedHyprland ? EXPANDED_COMMAND_PRESETS.concat(COMMAND_PRESETS) : COMMAND_PRESETS;
     return [];
 }
 
@@ -218,15 +230,13 @@ function formatAction(action) {
     var val = sanitizeText(action.value || "", 60);
     if (kind === "default")
         return "Default";
-    if (kind === "none")
+    if (kind === "none" || kind === "key")
         return "Disabled";
-    var presets = presetsForType(kind);
+    var presets = presetsForType(kind, true);
     for (var i = 0; i < presets.length; i++) {
         if (presets[i].value === val)
             return presets[i].label;
     }
-    if (kind === "key")
-        return val || "Shortcut";
     if (kind === "hypr")
         return val ? ("Hypr: " + val) : "Hyprland";
     if (kind === "mouse")
@@ -236,23 +246,44 @@ function formatAction(action) {
     return "Default";
 }
 
-function summarizeButton(buttonCfg) {
+function summarizeButton(buttonCfg, buttonId) {
     if (!buttonCfg || typeof buttonCfg !== "object")
-        return "Hardware Default";
-    var clickLabel = formatAction(buttonCfg.click);
-    if (!buttonCfg.gesturesEnabled)
-        return clickLabel;
-    var activeGestures = 0;
-    var g = buttonCfg.gestures || {};
-    for (var i = 0; i < GESTURE_DIRECTIONS.length; i++) {
-        var dir = GESTURE_DIRECTIONS[i].key;
-        var act = g[dir];
-        if (act && act.type && act.type !== "none" && act.type !== "default")
-            activeGestures += 1;
+        return buttonId === "gesture" ? "No Shift bindings" : "Hardware Default";
+    if (buttonId === "gesture") {
+        var activeChords = 0;
+        var c = buttonCfg.chords || {};
+        if (buttonCfg.chordsEnabled) {
+            for (var k = 0; k < CHORD_ACTIONS.length; k++) {
+                var ckey = CHORD_ACTIONS[k].key;
+                var cact = c[ckey];
+                if (cact && cact.type && cact.type !== "none" && cact.type !== "default")
+                    activeChords += 1;
+            }
+        }
+        return activeChords > 0
+            ? (activeChords + (activeChords === 1 ? " Shift binding" : " Shift bindings"))
+            : "No Shift bindings";
     }
-    if (activeGestures === 0)
-        return clickLabel + " · Gestures on";
-    return clickLabel + " + " + activeGestures + (activeGestures === 1 ? " gesture" : " gestures");
+    var clickLabel = formatAction(buttonCfg.click);
+    var extras = [];
+    if (buttonCfg.gesturesEnabled) {
+        var activeGestures = 0;
+        var g = buttonCfg.gestures || {};
+        for (var i = 0; i < GESTURE_DIRECTIONS.length; i++) {
+            var dir = GESTURE_DIRECTIONS[i].key;
+            var act = g[dir];
+            if (act && act.type && act.type !== "none" && act.type !== "default")
+                activeGestures += 1;
+        }
+        extras.push(activeGestures > 0
+            ? (activeGestures + (activeGestures === 1 ? " gesture" : " gestures"))
+            : "Gestures on");
+    }
+    if (extras.length === 0)
+        return clickLabel;
+    if (extras.length === 1 && extras[0].indexOf(" on") !== -1)
+        return clickLabel + " · " + extras[0];
+    return clickLabel + " + " + extras.join(" + ");
 }
 
 function batteryStatusLabel(status) {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shlex
 import subprocess
 import time
@@ -10,6 +11,61 @@ from typing import Any, Callable
 
 from .hidpp import CID_TO_BUTTON
 from .uinput_emitter import UinputEmitter
+
+
+def _detect_hypr_lua() -> bool:
+    """Return True when Hyprland is running with the Lua config provider (0.57+)."""
+    try:
+        res = subprocess.run(
+            ["hyprctl", "-j", "status"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=1.5,
+            check=False,
+        )
+        if res.returncode == 0:
+            data = json.loads(res.stdout)
+            return isinstance(data, dict) and data.get("configProvider") == "lua"
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return False
+
+
+def _legacy_hypr_to_lua(value: str) -> str | None:
+    """Translate legacy Hyprlang dispatcher strings to Hyprland 0.57+ Lua expressions."""
+    if value.startswith(("hl.", "o.")):
+        return value
+    try:
+        parts = shlex.split(value)
+    except ValueError:
+        return None
+    if not parts:
+        return None
+    cmd = parts[0].lower()
+    arg = " ".join(parts[1:]).strip()
+
+    if cmd == "killactive":
+        return "hl.dsp.window.close()"
+    if cmd == "togglefloating":
+        return 'hl.dsp.window.float({ action = "toggle" })'
+    if cmd == "fullscreen":
+        mode = "maximized" if arg == "1" else "fullscreen"
+        return f'hl.dsp.window.fullscreen({{ mode = "{mode}", action = "toggle" }})'
+    if cmd == "togglespecialworkspace":
+        name = arg or "scratchpad"
+        return f"hl.dsp.workspace.toggle_special({json.dumps(name)})"
+    if cmd == "workspace" and arg:
+        return f"hl.dsp.focus({{ workspace = {json.dumps(arg)} }})"
+    if cmd == "movefocus" and arg:
+        return f"hl.dsp.focus({{ direction = {json.dumps(arg)} }})"
+    if cmd == "movetoworkspace" and arg:
+        return f"hl.dsp.window.move({{ workspace = {json.dumps(arg)} }})"
+    if cmd == "swapwindow" and arg:
+        return f"hl.dsp.window.swap({{ direction = {json.dumps(arg)} }})"
+    if cmd == "togglesplit":
+        return 'hl.dsp.layout("togglesplit")'
+    return None
 
 
 @dataclass
@@ -30,11 +86,18 @@ class ActionRunner:
         on_mouse_action: Callable[[str], None] | None = None,
         on_feedback: Callable[[str, str], None] | None = None,
         spawn: Callable[[list[str]], None] | None = None,
+        hypr_lua: bool | None = None,
     ) -> None:
         self.uinput = uinput or UinputEmitter()
         self.on_mouse_action = on_mouse_action
         self.on_feedback = on_feedback
         self._spawn = spawn or self._default_spawn
+        self._hypr_lua: bool | None = hypr_lua if hypr_lua is not None else (False if spawn is not None else None)
+
+    def _uses_hypr_lua(self) -> bool:
+        if self._hypr_lua is None:
+            self._hypr_lua = _detect_hypr_lua()
+        return self._hypr_lua
 
     @staticmethod
     def _default_spawn(argv: list[str]) -> None:
@@ -69,10 +132,19 @@ class ActionRunner:
         if kind == "hypr":
             if not value:
                 return False
-            parts = shlex.split(value)
-            if not parts:
-                return False
-            self._spawn(["hyprctl", "dispatch", *parts])
+            if self._uses_hypr_lua():
+                lua_expr = _legacy_hypr_to_lua(value)
+                if not lua_expr:
+                    return False
+                self._spawn(["hyprctl", "dispatch", lua_expr])
+            else:
+                try:
+                    parts = shlex.split(value)
+                except ValueError:
+                    return False
+                if not parts:
+                    return False
+                self._spawn(["hyprctl", "dispatch", *parts])
             if self.on_feedback:
                 self.on_feedback(source, f"Hyprland: {value}")
             return True

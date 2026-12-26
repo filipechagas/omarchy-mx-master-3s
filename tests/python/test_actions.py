@@ -64,6 +64,53 @@ class ActionsAndConfigTests(unittest.TestCase):
         engine.handle_buttons_event(set(), cfg)
         self.assertEqual(spawned[-1], ["hyprctl", "dispatch", "togglefloating"])
 
+    def test_hyprland_lua_mode_translates_legacy_and_direct_expressions(self):
+        spawned = []
+        runner = ActionRunner(spawn=lambda argv: spawned.append(argv), hypr_lua=True)
+
+        self.assertTrue(runner.execute({"type": "hypr", "value": "killactive"}))
+        self.assertEqual(spawned[-1], ["hyprctl", "dispatch", "hl.dsp.window.close()"])
+
+        self.assertTrue(runner.execute({"type": "hypr", "value": "togglefloating"}))
+        self.assertEqual(spawned[-1], ["hyprctl", "dispatch", 'hl.dsp.window.float({ action = "toggle" })'])
+
+        self.assertTrue(runner.execute({"type": "hypr", "value": "fullscreen 1"}))
+        self.assertEqual(
+            spawned[-1],
+            ["hyprctl", "dispatch", 'hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" })'],
+        )
+
+        self.assertTrue(runner.execute({"type": "hypr", "value": "fullscreen 0"}))
+        self.assertEqual(
+            spawned[-1],
+            ["hyprctl", "dispatch", 'hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle" })'],
+        )
+
+        self.assertTrue(runner.execute({"type": "hypr", "value": "togglespecialworkspace"}))
+        self.assertEqual(
+            spawned[-1],
+            ["hyprctl", "dispatch", 'hl.dsp.workspace.toggle_special("scratchpad")'],
+        )
+
+        self.assertTrue(runner.execute({"type": "hypr", "value": "workspace r+1"}))
+        self.assertEqual(spawned[-1], ["hyprctl", "dispatch", 'hl.dsp.focus({ workspace = "r+1" })'])
+
+        self.assertTrue(runner.execute({"type": "hypr", "value": "movefocus l"}))
+        self.assertEqual(spawned[-1], ["hyprctl", "dispatch", 'hl.dsp.focus({ direction = "l" })'])
+
+        direct = 'hl.dsp.focus({ monitor = "+1" })'
+        self.assertTrue(runner.execute({"type": "hypr", "value": direct}))
+        self.assertEqual(spawned[-1], ["hyprctl", "dispatch", direct])
+
+        self.assertFalse(runner.execute({"type": "hypr", "value": "unknown_legacy_dispatcher"}))
+        self.assertFalse(runner.execute({"type": "hypr", "value": 'unclosed "quote'}))
+
+    def test_malformed_quotes_in_legacy_hypr_do_not_raise(self):
+        spawned = []
+        runner = ActionRunner(spawn=lambda argv: spawned.append(argv), hypr_lua=False)
+        self.assertFalse(runner.execute({"type": "hypr", "value": 'workspace "unclosed'}))
+        self.assertEqual(spawned, [])
+
     def test_thumbwheel_volume_accumulation_and_invert(self):
         uinput = FakeUinput()
         runner = ActionRunner(uinput=uinput, spawn=lambda argv: None)

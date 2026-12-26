@@ -56,7 +56,16 @@ An Omarchy shell plugin to manage **Logitech MX Master 3S** mice natively on Lin
     EOF
     sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=hidraw
     ```
-- **User write access to `/dev/uinput`** (optional — required only for keyboard shortcut bindings; Hyprland dispatchers, mouse functions, DPI, scroll, and battery work without `/dev/uinput`).
+  - **Shared Logi Bolt receiver (mouse + keyboard):** The broad rule above grants `uaccess` to all USB interfaces on the receiver, including interface `00` (raw keyboard reports). If you share a Logi Bolt receiver (`046d:c548`) with a Logitech keyboard, you can instead install a scoped rule at `70-omarchy-mxmaster.rules` (numbered `70` so it runs after `60-persistent-hidraw.rules` sets `ID_USB_INTERFACE_NUM` and before `73-seat-late.rules` applies `uaccess`) that opens only interface `02` (the HID++ 2.0 control channel) and direct Bluetooth MX Master 3S mice:
+    ```bash
+    sudo tee /etc/udev/rules.d/70-omarchy-mxmaster.rules >/dev/null <<'EOF'
+    SUBSYSTEM=="hidraw", ENV{ID_USB_VENDOR_ID}=="046d", ENV{ID_USB_MODEL_ID}=="c548", ENV{ID_USB_INTERFACE_NUM}=="02", TAG+="uaccess"
+    SUBSYSTEM=="hidraw", KERNELS=="0005:046D:B034.*", TAG+="uaccess"
+    EOF
+    sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=hidraw
+    ```
+  - After installing a udev rule manually, open the panel and click **Retry** (or **Device → Refresh Device**) so the bridge reconnects and applies your button/gesture diversions.
+- **User write access to `/dev/uinput`** (optional — required only for **Keyboard Shortcut** bindings like `Super+Space` or `Ctrl+C`). **Hyprland Dispatchers** (compatible with both Hyprlang and Hyprland 0.57+ Lua configs), **Shell / Omarchy Commands** (such as `omarchy menu`), mouse functions, DPI, scroll, and battery all work without opening `/dev/uinput`.
 
 ## Install
 

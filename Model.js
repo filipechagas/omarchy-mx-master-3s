@@ -117,6 +117,7 @@ var MOUSE_PRESETS = [
 ];
 
 var COMMAND_PRESETS = [
+    { value: "omarchy menu", label: "Open Omarchy Menu" },
     { value: "omarchy capture screenshot", label: "Take Screenshot" },
     { value: "omarchy toggle nightlight", label: "Toggle Night Light" },
     { value: "omarchy launch terminal", label: "Open Terminal" },
